@@ -1,0 +1,172 @@
+{# Filterable meetings table partial — swapped via HTMX #}
+{% if meetings %}
+<div id="meetings-results-info" class="flex items-center justify-between mb-3">
+  <p class="text-xs text-gray-500">
+    Showing {{ meetings|length }} of {{ total_meetings }} meeting{{ 's' if total_meetings != 1 else '' }}
+  </p>
+  {% if search_query %}
+  <span class="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full">
+    Search: "{{ search_query }}"
+  </span>
+  {% endif %}
+</div>
+
+<ul class="divide-y divide-gray-100" id="meetings-list">
+  {% for m in meetings %}
+  <li id="meeting-row-{{ m.id }}" class="group py-3">
+    <div class="flex items-center justify-between">
+      <a href="/meetings/{{ m.id }}"
+         class="flex-1 min-w-0 flex items-center gap-3 hover:text-brand-primary transition-colors">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="font-mono text-sm text-gray-700">{{ m.meeting_id }}</span>
+            <span class="text-xs text-gray-400">as {{ m.bot_name }}</span>
+            {# Platform badge #}
+            {% if m.platform == 'teams' %}
+            <span class="text-xs bg-purple-50 text-purple-600 px-1.5 py-0.5 rounded font-medium">Teams</span>
+            {% else %}
+            <span class="text-xs bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded font-medium">Zoom</span>
+            {% endif %}
+          </div>
+          <div class="flex items-center gap-2 mt-0.5">
+            <p class="text-xs text-gray-400">
+              {{ m.created_at.strftime('%b %d, %Y %H:%M') }}
+            </p>
+            {% if m.ended_at %}
+            <span class="text-xs text-gray-400">&bull;
+              {{ ((m.ended_at - m.created_at).total_seconds() / 60) | int }} min
+            </span>
+            {% endif %}
+          </div>
+        </div>
+      </a>
+
+      <div class="flex items-center gap-2 flex-shrink-0">
+        {% set is_zombie = m.status.value in ('active','joining') and m.id not in active_ids %}
+
+        <span class="text-xs px-2 py-0.5 rounded-full font-medium
+          {% if is_zombie %}bg-orange-100 text-orange-700
+          {% elif m.status.value == 'active' %}bg-green-100 text-green-700
+          {% elif m.status.value == 'joining' %}bg-yellow-100 text-yellow-700
+          {% elif m.status.value == 'failed' %}bg-red-100 text-red-700
+          {% else %}bg-gray-100 text-gray-500{% endif %}"
+          {% if is_zombie %}title="Bot session lost (server restarted?). Force-stop to clean up."{% endif %}>
+          {% if is_zombie %}stale{% else %}{{ m.status.value }}{% endif %}
+        </span>
+
+        {% if is_zombie %}
+        <form action="/api/meetings/{{ m.id }}/force-stop" method="POST" style="display:inline">
+          <button type="submit"
+            onclick="return confirm('Mark this session as stopped?')"
+            title="Force-stop this zombie session"
+            class="opacity-0 group-hover:opacity-100 focus:opacity-100
+                   text-orange-300 hover:text-orange-600 active:text-orange-800
+                   transition-all duration-150 rounded p-1 text-xs font-semibold
+                   focus:outline-none focus:ring-2 focus:ring-orange-400">
+            ⏹
+          </button>
+        </form>
+        {% endif %}
+
+        {% if m.id not in active_ids %}
+        <button
+          type="button"
+          onclick="zbotDeleteMeeting({{ m.id }}, this)"
+          title="Delete this meeting"
+          aria-label="Delete meeting {{ m.meeting_id }}"
+          class="opacity-0 group-hover:opacity-100 focus:opacity-100
+                 text-gray-300 hover:text-red-500 active:text-red-700
+                 transition-all duration-150 rounded p-1
+                 focus:outline-none focus:ring-2 focus:ring-red-400"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 20 20"
+               fill="currentColor" aria-hidden="true">
+            <path fill-rule="evenodd"
+                  d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2
+                     0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1
+                     1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1
+                     1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z"
+                  clip-rule="evenodd"/>
+          </svg>
+        </button>
+        {% endif %}
+      </div>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+
+{# Pagination controls #}
+{% if total_pages > 1 %}
+<nav class="flex items-center justify-between mt-4 pt-4 border-t border-gray-100"
+     aria-label="Meetings pagination">
+  <p class="text-xs text-gray-400">
+    Page {{ page }} of {{ total_pages }}
+  </p>
+  <div class="flex items-center gap-1">
+    {% if page > 1 %}
+    <button
+      hx-get="/meetings/filter?page={{ page - 1 }}&status={{ status_filter }}&platform={{ platform_filter }}&q={{ search_query }}&sort={{ sort_by }}&date_from={{ date_from }}&date_to={{ date_to }}"
+      hx-target="#meetings-table-container"
+      hx-swap="innerHTML"
+      class="px-3 py-1.5 text-xs font-medium text-gray-600 bg-gray-50
+             hover:bg-gray-100 rounded-lg transition-colors">
+      &larr; Prev
+    </button>
+    {% else %}
+    <span class="px-3 py-1.5 text-xs font-medium text-gray-300 cursor-not-allowed">
+      &larr; Prev
+    </span>
+    {% endif %}
+
+    {% for p in range(1, total_pages + 1) %}
+      {% if p == page %}
+      <span class="px-3 py-1.5 text-xs font-bold text-white bg-brand-primary rounded-lg">
+        {{ p }}
+      </span>
+      {% elif p <= 3 or p >= total_pages - 1 or (p >= page - 1 and p <= page + 1) %}
+      <button
+        hx-get="/meetings/filter?page={{ p }}&status={{ status_filter }}&platform={{ platform_filter }}&q={{ search_query }}&sort={{ sort_by }}&date_from={{ date_from }}&date_to={{ date_to }}"
+        hx-target="#meetings-table-container"
+        hx-swap="innerHTML"
+        class="px-3 py-1.5 text-xs font-medium text-gray-600 bg-gray-50
+               hover:bg-gray-100 rounded-lg transition-colors">
+        {{ p }}
+      </button>
+      {% elif p == 4 or p == total_pages - 2 %}
+      <span class="px-1 text-xs text-gray-400">&hellip;</span>
+      {% endif %}
+    {% endfor %}
+
+    {% if page < total_pages %}
+    <button
+      hx-get="/meetings/filter?page={{ page + 1 }}&status={{ status_filter }}&platform={{ platform_filter }}&q={{ search_query }}&sort={{ sort_by }}&date_from={{ date_from }}&date_to={{ date_to }}"
+      hx-target="#meetings-table-container"
+      hx-swap="innerHTML"
+      class="px-3 py-1.5 text-xs font-medium text-gray-600 bg-gray-50
+             hover:bg-gray-100 rounded-lg transition-colors">
+      Next &rarr;
+    </button>
+    {% else %}
+    <span class="px-3 py-1.5 text-xs font-medium text-gray-300 cursor-not-allowed">
+      Next &rarr;
+    </span>
+    {% endif %}
+  </div>
+</nav>
+{% endif %}
+
+{% else %}
+<p class="text-gray-400 text-sm text-center py-8">
+  {% if search_query or status_filter or platform_filter or date_from %}
+  No meetings match your filters.
+  <button
+    hx-get="/meetings/filter"
+    hx-target="#meetings-table-container"
+    hx-swap="innerHTML"
+    class="text-brand-primary hover:underline ml-1">Clear filters</button>
+  {% else %}
+  No meetings yet. Launch a bot above!
+  {% endif %}
+</p>
+{% endif %}

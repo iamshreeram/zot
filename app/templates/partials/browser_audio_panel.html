@@ -1,0 +1,254 @@
+<!--
+  partials/browser_audio_panel.html
+  Shown on the meeting page when mode == 'browser'.
+
+  The panel lets the user:
+    1. Open the Zoom meeting in a new tab
+    2. Grant display-capture (audio) permission
+    3. Stream Float32 PCM to the server over WebSocket
+
+  Speaker detection is not available in browser mode (cross-origin restriction).
+  HTTPS or localhost is required for getDisplayMedia (Chrome/Edge).
+-->
+<div
+  id="browser-panel"
+  class="bg-white rounded-2xl shadow-sm border border-blue-100 p-5 space-y-4"
+>
+  <h2 class="text-base font-semibold text-gray-700 flex items-center gap-2">
+    <span>🌐</span> Browser Recording
+    <span
+      id="bp-badge"
+      class="ml-auto text-xs font-medium px-2 py-0.5 rounded-full
+             bg-yellow-100 text-yellow-700"
+    >Waiting to start</span>
+  </h2>
+
+  <!-- Status line -->
+  <p id="bp-status" class="text-sm text-gray-500">
+    Click <strong>Launch Zoom</strong> to open the meeting in a new tab, then
+    grant permission to share that tab's audio.
+  </p>
+
+  <!-- Secure-context warning (shown by JS when not https/localhost) -->
+  <div
+    id="bp-https-warn"
+    class="hidden bg-yellow-50 border border-yellow-300 rounded-lg p-3 text-xs text-yellow-800"
+  >
+    ⚠️ <strong>Insecure context detected.</strong>
+    Browser audio capture (<code>getDisplayMedia</code>) requires either
+    <code>https://</code> or <code>localhost</code>.
+    Ask your admin to enable HTTPS on the ZBot server, or access it via
+    <code>http://localhost:{{ meeting.id }}</code> if you\'re running it locally.
+  </div>
+
+  <!-- Audio level bar -->
+  <div id="bp-level-wrap" class="hidden">
+    <div class="flex items-center gap-2 text-xs text-gray-400">
+      <span>Audio level</span>
+      <div class="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden">
+        <div
+          id="bp-level-bar"
+          class="h-full bg-green-500 transition-all duration-100"
+          style="width:0%"
+        ></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Action buttons -->
+  <div class="flex gap-3 flex-wrap">
+    <button
+      id="bp-launch-btn"
+      onclick="zbotBrowserLaunch()"
+      class="bg-brand-primary hover:bg-blue-700 active:bg-blue-800 text-white
+             text-sm font-semibold px-5 py-2 rounded-lg transition-colors"
+    >
+      🚀 Launch Zoom &amp; Start Recording
+    </button>
+
+    <button
+      id="bp-stop-btn"
+      onclick="zbotBrowserStop()"
+      class="hidden bg-red-600 hover:bg-red-700 active:bg-red-800 text-white
+             text-sm font-semibold px-5 py-2 rounded-lg transition-colors"
+    >
+      ⏹ Stop Recording
+    </button>
+  </div>
+</div>
+
+<script>
+(function () {
+  // ── config injected from Jinja ────────────────────────────────────
+  const MEETING_DB_ID = {{ meeting.id }};
+  const ZOOM_MEETING_ID = "{{ meeting.meeting_id }}";
+  const AGENT_TOKEN     = "{{ meeting.agent_token }}";
+  const WS_BASE         = "{{ ws_url }}";
+  const SAMPLE_RATE     = 16000;
+  const CHUNK_FRAMES    = SAMPLE_RATE * 5;   // 5-second chunks match server
+
+  // ── state ───────────────────────────────────────────────────────────
+  let ws        = null;
+  let audioCtx  = null;
+  let processor = null;
+  let stream    = null;
+  let pcmBuf    = [];
+  let pcmFrames = 0;
+  let analyser  = null;
+  let rafId     = null;
+
+  // ── DOM refs ──────────────────────────────────────────────────────────
+  const badge     = document.getElementById('bp-badge');
+  const status    = document.getElementById('bp-status');
+  const warnEl    = document.getElementById('bp-https-warn');
+  const levelWrap = document.getElementById('bp-level-wrap');
+  const levelBar  = document.getElementById('bp-level-bar');
+  const launchBtn = document.getElementById('bp-launch-btn');
+  const stopBtn   = document.getElementById('bp-stop-btn');
+
+  // ── secure-context check ───────────────────────────────────────────
+  const isSecure = window.isSecureContext ||
+    location.hostname === 'localhost' ||
+    location.hostname === '127.0.0.1';
+
+  if (!isSecure) {
+    warnEl.classList.remove('hidden');
+    launchBtn.disabled = true;
+    launchBtn.classList.add('opacity-50', 'cursor-not-allowed');
+  }
+
+  // ── helpers ───────────────────────────────────────────────────────────
+  function setStatus(msg, state) {
+    status.textContent = msg;
+    const classes = {
+      recording: ['bg-green-100', 'text-green-700'],
+      waiting:   ['bg-yellow-100', 'text-yellow-700'],
+      stopped:   ['bg-gray-100', 'text-gray-500'],
+      error:     ['bg-red-100', 'text-red-700'],
+    };
+    badge.className = 'ml-auto text-xs font-medium px-2 py-0.5 rounded-full ' +
+      (classes[state] || classes.waiting).join(' ');
+    badge.textContent = {
+      recording: '🔴 Recording',
+      waiting:   'Waiting to start',
+      stopped:   'Stopped',
+      error:     'Error',
+    }[state] || 'Waiting to start';
+  }
+
+  function drawLevel() {
+    if (!analyser) return;
+    const data = new Uint8Array(analyser.frequencyBinCount);
+    analyser.getByteTimeDomainData(data);
+    let max = 0;
+    for (const v of data) max = Math.max(max, Math.abs(v - 128));
+    levelBar.style.width = Math.min(100, (max / 128) * 100 * 3) + '%';
+    rafId = requestAnimationFrame(drawLevel);
+  }
+
+  // ── main flow ───────────────────────────────────────────────────────────
+  window.zbotBrowserLaunch = async function () {
+    if (!isSecure) return;
+
+    // 1. Open Zoom in a new tab
+    const zoomUrl = `https://app.zoom.us/wc/${ZOOM_MEETING_ID}/join`;
+    window.open(zoomUrl, '_blank');
+    setStatus('Zoom opened in a new tab. Now select that tab to share its audio.', 'waiting');
+
+    // 2. Request display audio capture
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { width: 1, height: 1 },   // minimal video — Chrome requires a video track
+        audio: {
+          channelCount: 1,
+          sampleRate: SAMPLE_RATE,
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+      });
+    } catch (err) {
+      setStatus('Permission denied or cancelled: ' + err.message, 'error');
+      return;
+    }
+
+    const audioTrack = stream.getAudioTracks()[0];
+    if (!audioTrack) {
+      setStatus('No audio track in the captured stream. Make sure to share a tab with audio.', 'error');
+      stream.getTracks().forEach(t => t.stop());
+      return;
+    }
+
+    // 3. Open WebSocket
+    ws = new WebSocket(
+      `${WS_BASE}/ws/meetings/${MEETING_DB_ID}/audio?token=${encodeURIComponent(AGENT_TOKEN)}`
+    );
+    ws.binaryType = 'arraybuffer';
+    ws.onclose = () => zbotBrowserStop();
+    ws.onerror = () => setStatus('WebSocket error — check server logs.', 'error');
+
+    await new Promise((res, rej) => {
+      ws.onopen = res;
+      ws.onerror = rej;
+    });
+
+    // 4. Build Web Audio pipeline (browser-native resampling)
+    //    AudioContext at 16 kHz so we get 16 kHz samples directly.
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)({
+      sampleRate: SAMPLE_RATE,
+    });
+
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+
+    const source = audioCtx.createMediaStreamSource(
+      new MediaStream([audioTrack])
+    );
+    source.connect(analyser);
+
+    // ScriptProcessor buffers raw Float32 PCM
+    const bufSize = 4096;
+    processor = audioCtx.createScriptProcessor(bufSize, 1, 1);
+    processor.onaudioprocess = (e) => {
+      const samples = e.inputBuffer.getChannelData(0);
+      pcmBuf.push(new Float32Array(samples));
+      pcmFrames += samples.length;
+
+      if (pcmFrames >= CHUNK_FRAMES && ws && ws.readyState === WebSocket.OPEN) {
+        const merged = new Float32Array(pcmFrames);
+        let offset = 0;
+        for (const arr of pcmBuf) { merged.set(arr, offset); offset += arr.length; }
+        ws.send(merged.buffer);
+        pcmBuf = [];
+        pcmFrames = 0;
+      }
+    };
+    source.connect(processor);
+    processor.connect(audioCtx.destination);
+
+    // 5. UI feedback
+    levelWrap.classList.remove('hidden');
+    launchBtn.classList.add('hidden');
+    stopBtn.classList.remove('hidden');
+    setStatus('Recording — select the Zoom tab as your audio source. Transcripts appear below.', 'recording');
+    rafId = requestAnimationFrame(drawLevel);
+
+    // 6. Auto-stop when the user clicks "Stop sharing" in the browser UI
+    audioTrack.addEventListener('ended', zbotBrowserStop);
+  };
+
+  window.zbotBrowserStop = function () {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+    if (processor) { processor.disconnect(); processor = null; }
+    if (audioCtx)  { audioCtx.close();       audioCtx = null;  }
+    if (stream)    { stream.getTracks().forEach(t => t.stop()); stream = null; }
+    if (ws && ws.readyState === WebSocket.OPEN) { ws.close(); }
+    ws = null;
+
+    levelWrap.classList.add('hidden');
+    stopBtn.classList.add('hidden');
+    launchBtn.classList.remove('hidden');
+    setStatus('Recording stopped. The transcript is saved above.', 'stopped');
+  };
+}());
+</script>

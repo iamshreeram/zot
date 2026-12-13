@@ -1,0 +1,99 @@
+{#
+  partials/local_agent_panel.html
+  Shown on the meeting page when mode="local".
+  HTMX polls this every 3 s while status == joining; stops once agent connects.
+#}
+{% if meeting.mode == 'local' %}
+
+  {% if meeting.status.value == 'joining' %}
+  {# ── Waiting state: show the command + keep polling ── #}
+  <div
+    id="local-agent-panel"
+    hx-get="/meetings/{{ meeting.id }}/local-agent-panel"
+    hx-trigger="every 3s"
+    hx-swap="outerHTML"
+    class="bg-blue-50 border border-blue-200 rounded-2xl p-5 space-y-4"
+    role="status"
+    aria-live="polite"
+    aria-label="Waiting for local agent to connect"
+  >
+    <div class="flex items-center gap-3">
+      {# Animated spinner #}
+      <svg class="animate-spin h-5 w-5 text-brand-primary shrink-0"
+           xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"
+           aria-hidden="true">
+        <circle class="opacity-25" cx="12" cy="12" r="10"
+                stroke="currentColor" stroke-width="4"/>
+        <path class="opacity-75" fill="currentColor"
+              d="M4 12a8 8 0 018-8v8z"/>
+      </svg>
+      <h3 class="font-semibold text-blue-800 text-sm">
+        Waiting for your local agent to connect&hellip;
+      </h3>
+    </div>
+
+    <p class="text-xs text-blue-700">
+      Run this command on <strong>your machine</strong> (needs the ZBot project
+      set up with <code class="bg-blue-100 px-1 rounded">uv</code>):
+    </p>
+
+    {# Command block #}
+    <div class="relative">
+      <pre
+        id="agent-cmd-{{ meeting.id }}"
+        class="bg-gray-900 text-green-300 text-xs rounded-xl px-4 py-3
+               overflow-x-auto whitespace-pre font-mono leading-relaxed"
+      >python scripts/local_agent.py \\
+  --server {{ server_url }} \\
+  --meeting {{ meeting.id }} \\
+  --token {{ meeting.agent_token }}</pre>
+      <button
+        onclick="
+          const el = document.getElementById('agent-cmd-{{ meeting.id }}');
+          navigator.clipboard.writeText(el.innerText.replace(/\\\\\n/g,' '));
+          this.textContent = 'Copied!';
+          setTimeout(() => this.textContent = 'Copy', 1800);
+        "
+        class="absolute top-2 right-2 text-xs bg-gray-700 hover:bg-gray-600
+               text-gray-200 px-2 py-1 rounded transition-colors
+               focus:outline-none focus:ring-2 focus:ring-blue-400"
+        aria-label="Copy command to clipboard"
+      >Copy</button>
+    </div>
+
+    <p class="text-xs text-blue-600">
+      <strong>Don&rsquo;t have the project yet?</strong>
+      Clone the ZBot repo on your machine, create the venv with
+      <code class="bg-blue-100 px-1 rounded">uv venv &amp;&amp; uv pip install -e .</code>,
+      then run the command above. This page auto-refreshes when the agent connects.
+    </p>
+  </div>
+
+  {% elif meeting.status.value == 'active' %}
+  {# ── Connected state: no more polling ── #}
+  <div
+    id="local-agent-panel"
+    class="bg-green-50 border border-green-200 rounded-2xl p-4
+           flex items-center gap-3"
+    role="status"
+    aria-label="Local agent connected"
+  >
+    <svg class="w-5 h-5 text-green-600 shrink-0" fill="currentColor"
+         viewBox="0 0 20 20" aria-hidden="true">
+      <path fill-rule="evenodd"
+            d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414
+               0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1
+               1 0 011.414 0z" clip-rule="evenodd"/>
+    </svg>
+    <div>
+      <p class="text-sm font-semibold text-green-800">
+        Local agent connected &amp; running on your machine
+      </p>
+      <p class="text-xs text-green-600 mt-0.5">
+        Browser + audio are running locally. Transcripts stream here in real time.
+      </p>
+    </div>
+  </div>
+  {% endif %}
+
+{% endif %}

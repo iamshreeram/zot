@@ -1,0 +1,61 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# SQLite DBs (may contain meeting data)
+*.db
+*.sqlite
+*.sqlite3
+
+# Env files
+.env
+
+# Playwright
+playwright-report/
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Audio artifacts
+*.wav
+*.mp3
+recordings/
+
+# Custom voice WAV files (but track the registry)
+!voices/registry.json
+
+# Whisper model cache
+~/.cache/huggingface/
+model_cache/
+debug_dump.json  
+debug_*.png  
+
+# IDE configs
+.vscode/
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+*.crt
+*.cer
+certs/
+kafka_*_keystore*
+kafka_*_truststore*
+env.txt
+**/env.txt
+voices/env.txt
+hf_cache/
+hf_cache_full/
+models-clean/

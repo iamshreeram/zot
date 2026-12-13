@@ -1,0 +1,488 @@
+{% extends "base.html" %}
+{% block title %}Meeting {{ meeting.meeting_id }} &mdash; {{ enterprise_name }} {{ app_display_name }}{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+
+  <!-- Session-end sentinel: polls every 5 s while session is active or joining.
+       Server returns HX-Redirect:/ when the meeting ends — HTMX navigates home. -->
+  {% if is_active or meeting.status.value == 'joining' %}
+  <div
+    id="active-sentinel"
+    hx-get="/meetings/{{ meeting.id }}/active-check"
+    hx-trigger="every 5s"
+    hx-swap="none"
+    class="hidden"
+  ></div>
+  {% endif %}
+
+  <!-- Meeting Header Card -->
+  <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <div class="flex items-center gap-2">
+        {% set is_zombie = meeting.status.value in ('active','joining') and not is_active %}
+        {% if is_active %}
+        <span class="inline-block w-2.5 h-2.5 rounded-full bg-green-500 pulse-dot"></span>
+        <span class="text-green-600 text-sm font-semibold">Live</span>
+        {% elif is_zombie %}
+        <span class="inline-block w-2.5 h-2.5 rounded-full bg-orange-400"></span>
+        <span class="text-orange-600 text-sm font-semibold" title="Bot session lost — server may have restarted. Use Force Stop to clean up.">
+          Stale
+        </span>
+        {% else %}
+        <span class="inline-block w-2.5 h-2.5 rounded-full bg-gray-300"></span>
+        <span class="text-gray-400 text-sm">{{ meeting.status.value }}</span>
+        {% endif %}
+  <!-- Mode badge shows ☁️ Server / 🖥️ Local / 🌐 Browser -->
+        {% if meeting.mode == 'local' %}
+        <span class="text-xs bg-blue-100 text-blue-700 font-medium px-2 py-0.5 rounded-full"
+              title="Bot is running on the user's local machine">
+          🖥️ Local
+        </span>
+        {% elif meeting.mode == 'browser' %}
+        <span class="text-xs bg-purple-100 text-purple-700 font-medium px-2 py-0.5 rounded-full"
+              title="Audio captured in the user's browser">
+          🌐 Browser
+        </span>
+        {% else %}
+        <span class="text-xs bg-gray-100 text-gray-500 font-medium px-2 py-0.5 rounded-full"
+              title="Bot is running on the server">
+          ☁️ Server
+        </span>
+        {% endif %}
+      </div>
+      <h1 class="text-xl font-bold text-gray-800 mt-1">
+        Meeting <span class="font-mono">{{ meeting.meeting_id }}</span>
+      </h1>
+      <p class="text-sm text-gray-500">
+        Bot: <strong>{{ meeting.bot_name }}</strong>
+        &bull; Started {{ meeting.created_at.strftime('%b %d %H:%M') }}
+        {% if meeting.host_key %}
+        &bull; <span class="inline-flex items-center gap-1 text-green-600 font-medium">
+          <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 1a4.5 4.5 0 00-4.5 4.5V9H5a2 2 0 00-2 2v6a2 2 0 002 2h10a2 2 0 002-2v-6a2 2 0 00-2-2h-.5V5.5A4.5 4.5 0 0010 1zm3 8V5.5a3 3 0 10-6 0V9h6z" clip-rule="evenodd"/></svg>
+          Host
+        </span>
+        {% endif %}
+        {% if meeting.listen_only %}
+        &bull; <span class="inline-flex items-center gap-1 text-amber-600 font-medium"
+                     title="Bot joined muted and only transcribes; it never speaks">
+          <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 2a3 3 0 00-3 3v5a3 3 0 006 0V5a3 3 0 00-3-3zM3.5 8.5a.5.5 0 01.5.5 6 6 0 0012 0 .5.5 0 011 0 7 7 0 01-6.5 6.98V18a.5.5 0 01-1 0v-2.02A7 7 0 013 9a.5.5 0 01.5-.5z" clip-rule="evenodd"/><path d="M2 2l16 16" stroke="currentColor" stroke-width="2"/></svg>
+          Listen-only
+        </span>
+        {% endif %}
+        {% if meeting.ended_at %}&bull; Ended {{ meeting.ended_at.strftime('%H:%M') }}{% endif %}
+      </p>
+    </div>
+
+    <div class="flex gap-3 flex-wrap">
+      <a href="/" class="text-sm text-brand-primary hover:underline self-center">&larr; Back</a>
+
+      <!-- Summarize button -->
+      <form action="/api/meetings/{{ meeting.id }}/summarize" method="POST">
+        <button type="submit"
+          class="bg-brand-primary hover:bg-blue-700 active:bg-blue-800 text-white
+                 text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+          title="Generate AI summary of the transcript (requires an LLM API key)">
+          🤖 Summarize
+        </button>
+      </form>
+
+      {% if is_active %}
+      <button type="button" id="mute-toggle"
+        data-meeting-id="{{ meeting.id }}"
+        data-muted="{{ 'true' if bot_muted else 'false' }}"
+        aria-pressed="{{ 'true' if bot_muted else 'false' }}"
+        onclick="zbotToggleMute()"
+        class="text-sm font-medium px-4 py-2 rounded-lg transition-colors
+               focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-primary
+               text-white
+               {{ 'bg-gray-500 hover:bg-gray-600' if bot_muted else 'bg-green-600 hover:bg-green-700' }}"
+        title="Toggle the bot's microphone. Re-unmute after Zoom mutes on record.">
+        <span id="mute-toggle-label">{{ 'Mic: Off' if bot_muted else 'Mic: On' }}</span>
+      </button>
+
+      <form action="/api/meetings/{{ meeting.id }}/leave" method="POST">
+        <button type="submit"
+          class="bg-red-600 hover:bg-red-700 active:bg-red-800 text-white
+                 text-sm font-medium px-4 py-2 rounded-lg transition-colors">
+          🛑 Leave Meeting
+        </button>
+      </form>
+      {% endif %}
+
+      {% if is_zombie %}
+      <form action="/api/meetings/{{ meeting.id }}/force-stop" method="POST">
+        <button type="submit"
+          onclick="return confirm('Mark this session as stopped? The bot is no longer running.')"
+          class="bg-orange-500 hover:bg-orange-600 active:bg-orange-700 text-white
+                 text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+          title="Force-stop this stale session — marks it as left in the database">
+          ⏹ Force Stop
+        </button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Summary Panel (shown if available) -->
+  {% if meeting.summary %}
+  <div class="bg-blue-50 rounded-2xl border border-blue-100 p-5">
+    <h2 class="text-base font-semibold text-blue-800 mb-3 flex items-center gap-2">
+      <span>🤖</span> AI Meeting Summary
+      <span class="text-xs font-normal text-blue-400 ml-auto">Powered by your configured LLM</span>
+    </h2>
+    <div class="text-sm text-gray-700 whitespace-pre-wrap leading-relaxed">
+      {{ meeting.summary }}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Local Agent Panel (only for local-mode meetings) -->
+  {% if meeting.mode == 'local' %}
+  {% include "partials/local_agent_panel.html" %}
+  {% endif %}
+
+  <!-- Browser Audio Panel (only for browser-mode meetings) -->
+  {% if meeting.mode == 'browser' %}
+  {% include "partials/browser_audio_panel.html" %}
+  {% endif %}
+
+  <!-- Transcript Panel -->
+  <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-base font-semibold text-gray-700 flex items-center gap-2">
+        <span>📝</span> Live Transcript
+      </h2>
+      {% if transcripts %}
+      <button
+        hx-delete="/api/meetings/{{ meeting.id }}/transcripts"
+        hx-confirm="Clear all transcript lines for this meeting?"
+        hx-target="#transcript-container"
+        hx-swap="innerHTML"
+        title="Delete all transcript lines"
+        class="text-xs text-gray-400 hover:text-red-500 active:text-red-700
+               transition-colors flex items-center gap-1 focus:outline-none
+               focus:ring-2 focus:ring-red-400 rounded px-2 py-1"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 20 20"
+             fill="currentColor" aria-hidden="true">
+          <path fill-rule="evenodd"
+                d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2
+                   0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1
+                   1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1
+                   1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z"
+                clip-rule="evenodd"/>
+        </svg>
+        Clear all
+      </button>
+      {% endif %}
+    </div>
+
+    <!-- HTMX polling target — poll whenever bot is active OR joining (any mode) -->
+    <div
+      id="transcript-container"
+      {% if is_active or meeting.status.value == 'joining' %}
+      hx-get="/meetings/{{ meeting.id }}/transcript-partial"
+      hx-trigger="every 3s"
+      hx-swap="innerHTML"
+      {% endif %}
+    >
+      {% include "partials/transcript.html" %}
+    </div>
+  </div>
+
+  <!-- Q&A Threads (#82): answers paired to the question that triggered them -->
+  <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+    <details>
+      <summary class="cursor-pointer text-base font-semibold text-gray-700 flex items-center gap-2">
+        <span></span> Q&amp;A Threads
+        <span class="text-xs font-normal text-gray-400">(answers paired to their question)</span>
+      </summary>
+      <div id="qa-threads" data-meeting-id="{{ meeting.id }}"
+           class="mt-3 space-y-3 text-sm text-gray-700">
+        <p class="text-gray-400">Loading…</p>
+      </div>
+      <button type="button" onclick="zbotLoadThreads()"
+              class="mt-2 text-xs text-brand-primary hover:underline">Refresh</button>
+    </details>
+  </div>
+
+  <!-- Zoom Chat Panel -->
+  {% if is_active %}
+  <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+    <h2 class="text-base font-semibold text-gray-700 mb-3 flex items-center gap-2">
+      <span>💬</span> Send to Zoom Chat
+    </h2>
+    <form action="/api/meetings/{{ meeting.id }}/chat" method="POST"
+          class="flex gap-2"
+          onsubmit="this.querySelector('button[type=submit]').disabled=true">
+      <input
+        type="text"
+        name="message"
+        required
+        placeholder="Type a message to send in the Zoom meeting chat…"
+        autocomplete="off"
+        class="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm
+               focus:outline-none focus:ring-2 focus:ring-brand-primary focus:border-transparent
+               placeholder-gray-400"
+      />
+      <button type="submit"
+        class="bg-brand-primary hover:bg-blue-700 active:bg-blue-800 text-white
+               text-sm font-medium px-4 py-2 rounded-lg transition-colors whitespace-nowrap
+               disabled:opacity-50 disabled:cursor-not-allowed">
+        Send
+      </button>
+    </form>
+  </div>
+
+  {% endif %}
+
+  <!-- Voice Settings Panel — always visible on any meeting page -->
+  <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+    <details id="voice-settings-details">
+      <summary class="cursor-pointer select-none flex items-center justify-between group">
+        <h2 class="text-base font-semibold text-gray-700 flex items-center gap-2">
+          <span>🎙️</span> Voice Settings
+          {% if tts_enabled %}
+          <span class="text-xs bg-green-100 text-green-700 font-medium px-2 py-0.5 rounded-full">Enabled</span>
+          {% else %}
+          <span class="text-xs bg-gray-100 text-gray-500 font-medium px-2 py-0.5 rounded-full">Disabled</span>
+          {% endif %}
+        </h2>
+        <svg class="w-4 h-4 text-gray-400 group-open:rotate-180 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+        </svg>
+      </summary>
+
+      <div class="mt-4 space-y-4">
+        <form
+          id="tts-config-form"
+          hx-post="/api/tts/config"
+          hx-target="#tts-save-status"
+          hx-swap="innerHTML"
+          hx-encoding="application/x-www-form-urlencoded"
+          class="space-y-4"
+        >
+          <!-- TTS Enabled toggle -->
+          <div class="flex items-center justify-between">
+            <label class="text-sm font-medium text-gray-700">Enable Bot Voice (TTS)</label>
+            <label class="relative inline-flex items-center cursor-pointer">
+              <input
+                type="checkbox"
+                id="tts-enabled-toggle"
+                {% if tts_enabled %}checked{% endif %}
+                class="sr-only peer"
+                onchange="document.getElementById('tts-enabled-hidden').value = this.checked ? 'true' : 'false'"
+              />
+              <input type="hidden" name="enabled" id="tts-enabled-hidden" value="{{ 'true' if tts_enabled else 'false' }}" />
+              <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-brand-primary
+                          rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white
+                          after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white
+                          after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5
+                          after:transition-all peer-checked:bg-brand-primary"></div>
+            </label>
+          </div>
+
+          <!-- Provider dropdown -->
+          <div>
+            <label for="tts-provider" class="block text-sm font-medium text-gray-700 mb-1">TTS Provider</label>
+            <select
+              id="tts-provider"
+              name="provider"
+              onchange="zbotUpdateVoiceDropdown(this.value)"
+              class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm
+                     focus:outline-none focus:ring-2 focus:ring-brand-primary bg-white"
+            >
+              {% for p in tts_providers %}
+              <option value="{{ p }}" {% if p == tts_provider %}selected{% endif %}>
+                {% if p == 'kyutai' %}Kyutai (pocket-tts) — 8 built-in voices
+                {% elif p == 'qwen' %}Qwen3-TTS (Alibaba) — neural voices
+                {% else %}Hybrid — auto-routes by text length{% endif %}
+              </option>
+              {% endfor %}
+            </select>
+            <p class="text-xs text-gray-400 mt-1">
+              Kyutai: flat ~2.4s latency &bull; Qwen: 1.6–7s warm &bull; Hybrid: best of both
+            </p>
+          </div>
+
+          <!-- Kyutai voice dropdown -->
+          <div id="kyutai-voice-row" {% if tts_provider == 'qwen' %}class="hidden"{% endif %}>
+            <label for="kyutai-voice" class="block text-sm font-medium text-gray-700 mb-1">
+              Kyutai Voice
+            </label>
+            <div id="kyutai-voice-container">
+              <select
+                id="kyutai-voice"
+                name="kyutai_voice"
+                class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm
+                       focus:outline-none focus:ring-2 focus:ring-brand-primary bg-white"
+              >
+                {% for v in kyutai_voices %}
+                <option value="{{ v }}" {% if v == kyutai_voice %}selected{% endif %}>
+                  {% if v.startswith('custom:') %}🎤 {{ v.replace('custom:', '').replace('-', ' ') | title }}
+                  {% else %}{{ v | capitalize }}{% endif %}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+            <p class="text-xs text-gray-400 mt-1">
+              Manage custom voices from the <a href="/" class="text-brand-primary hover:underline">home page</a>.
+            </p>
+          </div>
+
+          <!-- Qwen speaker dropdown (visible for qwen + hybrid) -->
+          <div id="qwen-speaker-row" {% if tts_provider not in ('qwen', 'hybrid') %}class="hidden"{% endif %}>
+            <label for="qwen-speaker" class="block text-sm font-medium text-gray-700 mb-1">
+              Qwen Speaker
+            </label>
+            <select
+              id="qwen-speaker"
+              name="qwen_speaker"
+              class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm
+                     focus:outline-none focus:ring-2 focus:ring-brand-primary bg-white"
+            >
+              {% for s in qwen_speakers %}
+              <option value="{{ s }}" {% if s == qwen_speaker %}selected{% endif %}>
+                {{ s }}
+              </option>
+              {% endfor %}
+            </select>
+            <p class="text-xs text-gray-400 mt-1">Ryan = male, Aria = female (built-in Qwen3-TTS speakers)</p>
+          </div>
+
+          <!-- Hybrid note -->
+          <div id="hybrid-note-row" {% if tts_provider != 'hybrid' %}class="hidden"{% endif %}>
+            <p class="text-xs text-gray-500 bg-gray-50 rounded-lg p-3">
+              <strong>Hybrid mode:</strong> Short phrases (≤5 words) use Qwen daemon for lower latency.
+              Longer text uses Kyutai. Both provider voices above apply.
+            </p>
+          </div>
+
+          <!-- Action row -->
+          <div class="flex items-center gap-3 pt-1">
+            <button
+              type="submit"
+              class="bg-brand-primary hover:bg-blue-700 active:bg-blue-800 text-white
+                     text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+            >
+              Apply Settings
+            </button>
+            <button
+              type="button"
+              hx-post="/api/meetings/{{ meeting.id }}/tts/test"
+              hx-target="#tts-test-status"
+              hx-swap="innerHTML"
+              class="border border-gray-200 hover:border-gray-300 text-gray-700
+                     text-sm font-medium px-4 py-2 rounded-lg transition-colors"
+              title="Preview the selected voice in your browser{{ ' and in the meeting' if is_active else '' }}"
+            >
+              🔊 Test Voice
+            </button>
+            <span id="tts-save-status" class="text-sm text-gray-400"></span>
+          </div>
+          <div id="tts-test-status" class="text-sm text-gray-400 min-h-[1.25rem]"></div>
+        </form>
+      </div>
+    </details>
+  </div>
+
+</div>
+
+<script>
+  /**
+   * zbotUpdateVoiceDropdown — show/hide provider-specific voice rows
+   * when the TTS provider dropdown changes.
+   */
+  function zbotUpdateVoiceDropdown(provider) {
+    const kyutaiRow  = document.getElementById('kyutai-voice-row');
+    const qwenRow    = document.getElementById('qwen-speaker-row');
+    const hybridNote = document.getElementById('hybrid-note-row');
+    if (!kyutaiRow) return;
+
+    kyutaiRow.classList.toggle('hidden',  provider === 'qwen');
+    qwenRow.classList.toggle('hidden',    provider === 'kyutai');
+    hybridNote.classList.toggle('hidden', provider !== 'hybrid');
+  }
+
+  // Mute toggle (#mute-toggle): flip the bot's mic on/off in Zoom.
+  async function zbotToggleMute() {
+    const btn = document.getElementById('mute-toggle');
+    if (!btn) return;
+    const id = btn.getAttribute('data-meeting-id');
+    const currentlyMuted = btn.getAttribute('data-muted') === 'true';
+    const wantMuted = !currentlyMuted;
+    btn.disabled = true;
+    try {
+      const fd = new URLSearchParams();
+      fd.append('muted', wantMuted ? 'true' : 'false');
+      const r = await fetch('/api/meetings/' + id + '/mute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: fd.toString(),
+      });
+      if (!r.ok) { alert('Could not reach the bot (no active session?).'); return; }
+      const data = await r.json();
+      if (!data.ok) {
+        alert('Toggle failed: ' + (data.reason || 'unknown') +
+              (data.reason === 'not_ready' ? ' (bot still joining)' : ''));
+        return;
+      }
+      _zbotApplyMuteState(btn, data.muted);
+    } catch (e) {
+      alert('Error toggling mic: ' + e);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function _zbotApplyMuteState(btn, muted) {
+    btn.setAttribute('data-muted', muted ? 'true' : 'false');
+    btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    const label = document.getElementById('mute-toggle-label');
+    if (label) label.textContent = muted ? 'Mic: Off' : 'Mic: On';
+    btn.classList.toggle('bg-green-600', !muted);
+    btn.classList.toggle('hover:bg-green-700', !muted);
+    btn.classList.toggle('bg-gray-500', muted);
+    btn.classList.toggle('hover:bg-gray-600', muted);
+  }
+
+  // Q&A Threads (#82): fetch threaded transcript and render question -> answers.
+  function _qaEsc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
+
+  async function zbotLoadThreads() {
+    const box = document.getElementById('qa-threads');
+    if (!box) return;
+    const id = box.getAttribute('data-meeting-id');
+    try {
+      const r = await fetch('/api/meetings/' + id + '/threaded');
+      if (!r.ok) { box.innerHTML = '<p class="text-red-500">Could not load threads.</p>'; return; }
+      const items = await r.json();
+      const qa = items.filter(function (it) { return it.kind === 'qa'; });
+      if (!qa.length) {
+        box.innerHTML = '<p class="text-gray-400">No paired Q&amp;A yet. Threads appear once the bot answers a question.</p>';
+        return;
+      }
+      box.innerHTML = qa.map(function (it) {
+        const q = it.question || {};
+        const ans = (it.answers || []).map(function (a) {
+          return '<div class="ml-4 mt-1 pl-3 border-l-2 border-brand-primary/40">'
+            + '<span class="font-semibold text-brand-primary">' + _qaEsc(a.speaker) + ':</span> '
+            + _qaEsc(a.text) + '</div>';
+        }).join('');
+        return '<div class="p-3 rounded-lg border border-gray-100 bg-gray-50">'
+          + '<div><span class="font-semibold text-gray-800">' + _qaEsc(q.speaker) + ':</span> '
+          + _qaEsc(q.text) + '</div>' + ans + '</div>';
+      }).join('');
+    } catch (e) {
+      box.innerHTML = '<p class="text-red-500">Error loading threads.</p>';
+    }
+  }
+
+  // Load threads when the panel is first opened (lazy).
+  document.addEventListener('DOMContentLoaded', function () {
+    const det = document.querySelector('#qa-threads')?.closest('details');
+    if (det) det.addEventListener('toggle', function () { if (det.open) zbotLoadThreads(); }, { once: false });
+  });
+</script>
+{% endblock %}

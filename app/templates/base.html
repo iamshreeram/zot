@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}{{ enterprise_name }} {{ app_display_name }}{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { primary: '{{ tenant_theme }}', accent: '{{ tenant_theme_accent }}' }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    .pulse-dot {
+      animation: pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+
+  <!-- Header -->
+  <header class="bg-brand-primary text-white shadow-md">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center gap-3">
+      <a href="/" class="text-xl font-bold tracking-tight hover:text-brand-accent transition-colors leading-tight">
+        {{ enterprise_name }}
+      </a>
+      <span class="text-blue-200 text-sm font-light">{{ app_display_name }}</span>
+
+      <nav class="ml-auto flex items-center gap-4">
+        <a href="/" class="text-sm text-blue-100 hover:text-white transition-colors">Home</a>
+        <a href="/dashboard" class="text-sm text-blue-100 hover:text-white transition-colors">Dashboard</a>
+
+        {% if request.session.get('username') %}
+          <span class="hidden sm:inline-block h-5 w-px bg-blue-300/40" aria-hidden="true"></span>
+
+          <span class="hidden sm:flex items-center gap-2 text-sm text-blue-100"
+                title="Signed in as {{ request.session.get('username') }}">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
+            </svg>
+            <span class="font-medium text-white">{{ request.session.get('username') }}</span>
+            {% if request.session.get('role') == 'admin' %}
+              <span class="px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide
+                           bg-brand-accent text-brand-primary rounded">
+                Admin
+              </span>
+            {% endif %}
+          </span>
+
+          <form method="POST" action="/auth/logout" class="inline">
+            <button type="submit"
+                    class="text-sm font-medium bg-white/10 hover:bg-white/20 active:bg-white/30
+                           text-white px-3 py-1.5 rounded transition-colors
+                           focus:outline-none focus:ring-2 focus:ring-brand-accent/60">
+              Sign out
+            </button>
+          </form>
+        {% else %}
+          <a href="/login"
+             class="text-sm font-medium bg-brand-accent hover:bg-yellow-300 active:bg-yellow-400
+                    text-brand-primary px-3 py-1.5 rounded transition-colors
+                    focus:outline-none focus:ring-2 focus:ring-white/60">
+            Sign in
+          </a>
+        {% endif %}
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main content -->
+  <main class="max-w-5xl mx-auto px-4 py-8">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="text-center text-gray-400 text-xs py-6">
+    {{ enterprise_name }} {{ app_display_name }} &mdash; join, listen, transcribe. Supports Zoom and MS Teams.
+  </footer>
+
+</body>
+</html>

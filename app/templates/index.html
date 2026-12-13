@@ -1,0 +1,895 @@
+{% extends "base.html" %}
+{% block title %}{{ enterprise_name }} {{ app_display_name }}{% endblock %}
+
+{% block content %}
+
+{% if active_count > 0 %}
+<!-- Kill-all warning banner — only shown when bots are running -->
+<div class="mb-6 bg-red-50 border border-red-200 rounded-2xl px-5 py-4
+            flex items-center justify-between gap-4 flex-wrap">
+  <div>
+    <p class="font-semibold text-red-700 text-sm">
+      🔴 {{ active_count }} active bot{{ 's' if active_count != 1 else '' }} running
+    </p>
+    <p class="text-xs text-red-500 mt-0.5">
+      Use the button to immediately stop all bots and leave their meetings.
+    </p>
+  </div>
+  <form action="/api/meetings/kill-all" method="POST">
+    <button
+      type="submit"
+      onclick="return confirm('Stop ALL {{ active_count }} active bot(s) and leave their meetings?')"
+      class="bg-red-600 hover:bg-red-700 active:bg-red-800
+             text-white text-sm font-bold px-5 py-2 rounded-lg transition-colors"
+    >
+      ⚡ Kill All Bots
+    </button>
+  </form>
+</div>
+{% endif %}
+
+<div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+
+  <!-- Join Form -->
+  <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+    <h2 class="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
+      <span class="text-brand-primary">📹</span> Join a Meeting
+    </h2>
+
+    <form action="/api/meetings/join" method="POST" class="space-y-4">
+
+      <!-- Platform selector -->
+      <fieldset>
+        <legend class="block text-sm font-medium text-gray-700 mb-2">
+          Meeting Platform
+        </legend>
+        <div class="grid grid-cols-2 gap-2">
+          <label
+            class="relative flex items-center gap-2 border-2 rounded-xl p-3 cursor-pointer
+                   transition-colors has-[:checked]:border-brand-primary
+                   has-[:checked]:bg-blue-50 border-gray-200 hover:border-blue-300"
+          >
+            <input type="radio" name="platform" value="zoom" checked class="absolute opacity-0 w-0 h-0" />
+            <span class="text-lg" aria-hidden="true">📹</span>
+            <span class="font-semibold text-sm text-gray-800">Zoom</span>
+          </label>
+          <label
+            class="relative flex items-center gap-2 border-2 rounded-xl p-3 cursor-pointer
+                   transition-colors has-[:checked]:border-brand-primary
+                   has-[:checked]:bg-blue-50 border-gray-200 hover:border-blue-300"
+          >
+            <input type="radio" name="platform" value="teams" class="absolute opacity-0 w-0 h-0" />
+            <span class="text-lg" aria-hidden="true">👥</span>
+            <span class="font-semibold text-sm text-gray-800">MS Teams</span>
+          </label>
+        </div>
+      </fieldset>
+
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1" for="meeting_id">
+          Meeting ID / URL <span class="text-red-500">*</span>
+        </label>
+        <input
+          type="text"
+          id="meeting_id"
+          name="meeting_id"
+          required
+          placeholder="e.g. 123 456 7890 or Teams meeting URL"
+          class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm
+                 focus:outline-none focus:ring-2 focus:ring-brand-primary focus:border-transparent"
+        />
+        <p class="text-xs text-gray-400 mt-1">Zoom: Meeting ID (spaces/dashes stripped). Teams: full meeting URL.</p>
+      </div>
+
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1" for="passcode">
+          Passcode
+        </label>
+        <input
+          type="text"
+          id="passcode"
+          name="passcode"
+          placeholder="Leave blank if none"
+          class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm
+                 focus:outline-none focus:ring-2 focus:ring-brand-primary focus:border-transparent"
+        />
+      </div>
+
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1" for="bot_name">
+          Bot Display Name
+        </label>
+        <input
+          type="text"
+          id="bot_name"
+          name="bot_name"
+          placeholder="ZBot"
+          class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm
+                 focus:outline-none focus:ring-2 focus:ring-brand-primary focus:border-transparent"
+        />
+      </div>
+
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1" for="host_key">
+          Host Key
+          <span class="ml-1 text-xs font-normal text-gray-400">(optional &mdash; claim host privileges)</span>
+        </label>
+        <input
+          type="password"
+          id="host_key"
+          name="host_key"
+          placeholder="6-digit host key"
+          maxlength="16"
+          class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm
+                 focus:outline-none focus:ring-2 focus:ring-brand-primary focus:border-transparent"
+        />
+        <p class="text-xs text-gray-400 mt-1">Find your host key in your Zoom Profile &rarr; Host Key. (Zoom only)</p>
+      </div>
+
+      <!-- Voice selector -->
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1" for="voice">
+          Bot Voice
+          <span class="ml-1 text-xs font-normal text-gray-400">(TTS voice for spoken replies)</span>
+        </label>
+        <div class="flex gap-2">
+          <select
+            id="voice"
+            name="voice"
+            class="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white
+                   focus:outline-none focus:ring-2 focus:ring-brand-primary focus:border-transparent"
+          >
+            {% for v in kyutai_voices %}
+            <option value="{{ v }}" {% if v == 'alba' %}selected{% endif %}>
+              {% if v.startswith('custom:') %}🎤 {{ v[7:] | replace('-', ' ') | title }}{% else %}{{ v | capitalize }}{% endif %}
+            </option>
+            {% endfor %}
+          </select>
+          <button type="button" onclick="testCurrentVoice()"
+                  id="btn-test-voice"
+                  class="border border-gray-300 text-gray-600 text-xs px-3 py-2 rounded-lg
+                         hover:bg-gray-100 transition-colors flex items-center gap-1"
+                  title="Preview this voice">
+            <span id="test-voice-icon">🔊</span> Test
+          </button>
+        </div>
+
+        <!-- Audio preview player (hidden by default) -->
+        <div id="voice-preview" class="hidden mt-2">
+          <audio id="voice-preview-audio" controls class="w-full h-8"></audio>
+        </div>
+
+        <!-- Add custom voice (collapsible) -->
+        <details class="mt-2" id="custom-voice-details">
+          <summary class="text-xs text-brand-primary cursor-pointer hover:text-blue-700 list-none
+                          [&::-webkit-details-marker]:hidden"
+                   style="text-decoration: none;">
+            🎤 Add custom voice &amp; nuance…
+          </summary>
+          <div class="mt-2 space-y-3 bg-gray-50 rounded-lg p-3 border border-gray-200">
+            <!-- Voice name -->
+            <div>
+              <label class="block text-xs font-medium text-gray-600 mb-1">Voice Name</label>
+              <input type="text" id="cv-name" placeholder="e.g. alice, bob, carol"
+                     class="w-full border border-gray-200 rounded px-2 py-1.5 text-xs bg-white
+                            focus:outline-none focus:ring-1 focus:ring-brand-primary" />
+            </div>
+            <!-- WAV upload -->
+            <div>
+              <label class="block text-xs font-medium text-gray-600 mb-1">
+                Voice Sample (.wav)
+                <span class="font-normal text-gray-400">(5–30s of clear speech)</span>
+              </label>
+              <input type="file" id="cv-file" accept=".wav,audio/wav"
+                     class="w-full text-xs text-gray-500 file:mr-2 file:py-1 file:px-3
+                            file:rounded file:border-0 file:text-xs file:font-semibold
+                            file:bg-brand-primary file:text-white hover:file:bg-blue-700
+                            file:cursor-pointer" />
+            </div>
+            <!-- Nuance fields -->
+            <div>
+              <label class="block text-xs font-medium text-gray-600 mb-1">Verbal Tics
+                <span class="font-normal text-gray-400">(comma-separated)</span>
+              </label>
+              <input type="text" id="vp-verbal-tics" placeholder="kind of, you know, basically"
+                     class="w-full border border-gray-200 rounded px-2 py-1.5 text-xs bg-white
+                            focus:outline-none focus:ring-1 focus:ring-brand-primary" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-600 mb-1">Speech Style
+                <span class="font-normal text-gray-400">(personality prompt)</span>
+              </label>
+              <textarea id="vp-speech-style" rows="2" placeholder="Fast-talking, uses kind-of a lot, upbeat energy…"
+                        class="w-full border border-gray-200 rounded px-2 py-1.5 text-xs bg-white
+                               focus:outline-none focus:ring-1 focus:ring-brand-primary"></textarea>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-xs font-medium text-gray-600 mb-1">Tempo
+                  <span class="font-normal text-gray-400" id="tempo-display">(1.0×)</span>
+                </label>
+                <input type="range" id="vp-tempo" min="0.7" max="1.5" step="0.05" value="1.0"
+                       oninput="document.getElementById('tempo-display').textContent = '(' + this.value + '×)'"
+                       class="w-full accent-brand-primary" />
+                <div class="flex justify-between text-[10px] text-gray-400">
+                  <span>Slow</span><span>Normal</span><span>Fast</span>
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-gray-600 mb-1">Transitions
+                  <span class="font-normal text-gray-400">(comma-sep)</span>
+                </label>
+                <input type="text" id="vp-transitions" placeholder="so basically, the thing is"
+                       class="w-full border border-gray-200 rounded px-2 py-1.5 text-xs bg-white
+                              focus:outline-none focus:ring-1 focus:ring-brand-primary" />
+              </div>
+            </div>
+            <div class="flex gap-2 flex-wrap">
+              <button type="button" onclick="uploadAndSaveVoice()"
+                      id="btn-upload-voice"
+                      class="bg-brand-primary text-white text-xs font-semibold px-3 py-1.5 rounded-lg
+                             hover:bg-blue-700 transition-colors">
+                💾 Upload &amp; Save
+              </button>
+              <button type="button" onclick="saveNuanceOnly()"
+                      class="border border-gray-300 text-gray-600 text-xs px-3 py-1.5 rounded-lg
+                             hover:bg-gray-100 transition-colors"
+                      title="Save nuance for currently selected voice (no new upload)">
+                🏛️ Save Nuance Only
+              </button>
+              <button type="button" onclick="testUploadedVoice()"
+                      id="btn-test-upload"
+                      class="border border-gray-300 text-gray-600 text-xs px-3 py-1.5 rounded-lg
+                             hover:bg-gray-100 transition-colors">
+                🔊 Test Voice
+              </button>
+              <button type="button" onclick="resetNuanceFields()"
+                      class="border border-gray-300 text-gray-600 text-xs px-3 py-1.5 rounded-lg
+                             hover:bg-gray-100 transition-colors">
+                ↩️ Reset
+              </button>
+              <span id="vp-status" class="text-xs text-green-600 self-center hidden">✓ Saved!</span>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- Transparency notice -->
+      <div class="bg-yellow-50 border border-brand-accent rounded-lg p-3 text-xs text-yellow-800">
+        <strong>⚠️ Heads up:</strong> Make sure all meeting participants are aware
+        a bot is joining and recording the conversation.
+      </div>
+
+      <!-- Bot location selector -->
+      <fieldset>
+        <legend class="block text-sm font-medium text-gray-700 mb-2">
+          Run bot on
+        </legend>
+        <div class="grid grid-cols-3 gap-2">
+
+          <!-- Server mode (default) -->
+          <label
+            class="relative flex flex-col gap-1 border-2 rounded-xl p-3 cursor-pointer
+                   transition-colors has-[:checked]:border-brand-primary
+                   has-[:checked]:bg-blue-50 border-gray-200 hover:border-blue-300"
+          >
+            <input
+              type="radio" name="mode" value="server" checked
+              class="absolute opacity-0 w-0 h-0"
+            />
+            <span class="text-lg" aria-hidden="true">☁️</span>
+            <span class="font-semibold text-sm text-gray-800">This server</span>
+            <span class="text-xs text-gray-500 leading-snug">
+              Headless browser runs here. Works for everyone.
+            </span>
+          </label>
+
+          <!-- Browser mode — recommended for local use, no Python needed -->
+          <label
+            class="relative flex flex-col gap-1 border-2 rounded-xl p-3 cursor-pointer
+                   transition-colors has-[:checked]:border-brand-primary
+                   has-[:checked]:bg-blue-50 border-gray-200 hover:border-blue-300"
+          >
+            <input
+              type="radio" name="mode" value="browser"
+              class="absolute opacity-0 w-0 h-0"
+            />
+            <span class="text-lg" aria-hidden="true">🌐</span>
+            <span class="font-semibold text-sm text-gray-800">My browser</span>
+            <span class="text-xs text-gray-500 leading-snug">
+              Audio streams from <em>your</em> tab. No installs needed.
+              Chrome / Edge + HTTPS or localhost required.
+            </span>
+          </label>
+
+          <!-- Local Python agent — advanced, better speaker detection -->
+          <label
+            class="relative flex flex-col gap-1 border-2 rounded-xl p-3 cursor-pointer
+                   transition-colors has-[:checked]:border-brand-primary
+                   has-[:checked]:bg-blue-50 border-gray-200 hover:border-blue-300"
+          >
+            <input
+              type="radio" name="mode" value="local"
+              class="absolute opacity-0 w-0 h-0"
+            />
+            <span class="text-lg" aria-hidden="true">🖥️</span>
+            <span class="font-semibold text-sm text-gray-800">Local agent</span>
+            <span class="text-xs text-gray-500 leading-snug">
+              Run <code>scripts/local_agent.py</code> on your machine. Best audio
+              &amp; speaker detection.
+            </span>
+          </label>
+
+        </div>
+      </fieldset>
+
+      <!-- Listen-only / shadow mode -->
+      {% if feature_listen_only %}
+      <label for="listen_only"
+             class="flex items-start gap-3 border-2 border-gray-200 rounded-xl p-3
+                    cursor-pointer transition-colors hover:border-blue-300
+                    has-[:checked]:border-brand-primary has-[:checked]:bg-blue-50">
+        <input type="checkbox" id="listen_only" name="listen_only" value="true"
+               class="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-primary
+                      focus:ring-2 focus:ring-brand-primary" />
+        <span class="leading-snug">
+          <span class="font-semibold text-sm text-gray-800">Listen-only (muted)</span>
+          <span class="block text-xs text-gray-500">
+            Bot joins <em>muted</em> and only transcribes &mdash; it never speaks or
+            replies aloud. Use it to silently capture a meeting.
+          </span>
+        </span>
+      </label>
+      {% endif %}
+
+      <button
+        type="submit"
+        class="w-full bg-brand-primary hover:bg-blue-700 active:bg-blue-800
+               text-white font-semibold py-2 px-4 rounded-lg transition-colors"
+      >
+        🚀 Launch Bot
+      </button>
+    </form>
+  </div>
+
+  <!-- Recent Meetings with Filters -->
+  <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="text-lg font-semibold text-gray-800 flex items-center gap-2">
+        <span>📂</span> Meeting History
+      </h2>
+      {% if total_meetings > 0 %}
+      <span class="text-xs text-gray-400">{{ total_meetings }} total</span>
+      {% endif %}
+    </div>
+
+    <!-- Filter Bar -->
+    <div class="bg-gray-50 rounded-xl p-3 mb-4 border border-gray-100">
+      <div class="flex flex-wrap items-end gap-3"
+           id="meeting-filters">
+        {# Search #}
+        <div class="flex-1 min-w-[180px]">
+          <label for="filter-search" class="block text-xs font-medium text-gray-500 mb-1">Search</label>
+          <input type="text" id="filter-search" name="q" placeholder="Meeting ID or bot name…"
+                 class="w-full border border-gray-200 rounded-lg px-3 py-1.5 text-sm bg-white
+                        focus:outline-none focus:ring-2 focus:ring-brand-primary focus:border-transparent"
+                 hx-get="/meetings/filter"
+                 hx-trigger="keyup changed delay:300ms"
+                 hx-target="#meetings-table-container"
+                 hx-swap="innerHTML"
+                 hx-include="#meeting-filters" />
+        </div>
+        {# Status #}
+        <div>
+          <label for="filter-status" class="block text-xs font-medium text-gray-500 mb-1">Status</label>
+          <select id="filter-status" name="status"
+                  class="border border-gray-200 rounded-lg px-3 py-1.5 text-sm bg-white
+                         focus:outline-none focus:ring-2 focus:ring-brand-primary"
+                  hx-get="/meetings/filter"
+                  hx-trigger="change"
+                  hx-target="#meetings-table-container"
+                  hx-swap="innerHTML"
+                  hx-include="#meeting-filters">
+            <option value="">All statuses</option>
+            <option value="active">Active</option>
+            <option value="joining">Joining</option>
+            <option value="left">Completed</option>
+            <option value="failed">Failed</option>
+          </select>
+        </div>
+        {# Platform #}
+        <div>
+          <label for="filter-platform" class="block text-xs font-medium text-gray-500 mb-1">Platform</label>
+          <select id="filter-platform" name="platform"
+                  class="border border-gray-200 rounded-lg px-3 py-1.5 text-sm bg-white
+                         focus:outline-none focus:ring-2 focus:ring-brand-primary"
+                  hx-get="/meetings/filter"
+                  hx-trigger="change"
+                  hx-target="#meetings-table-container"
+                  hx-swap="innerHTML"
+                  hx-include="#meeting-filters">
+            <option value="">All platforms</option>
+            <option value="zoom">Zoom</option>
+            <option value="teams">MS Teams</option>
+          </select>
+        </div>
+        {# Date from #}
+        <div>
+          <label for="filter-date-from" class="block text-xs font-medium text-gray-500 mb-1">From</label>
+          <input type="date" id="filter-date-from" name="date_from"
+                 class="border border-gray-200 rounded-lg px-3 py-1.5 text-sm bg-white
+                        focus:outline-none focus:ring-2 focus:ring-brand-primary"
+                 hx-get="/meetings/filter"
+                 hx-trigger="change"
+                 hx-target="#meetings-table-container"
+                 hx-swap="innerHTML"
+                 hx-include="#meeting-filters" />
+        </div>
+        {# Date to #}
+        <div>
+          <label for="filter-date-to" class="block text-xs font-medium text-gray-500 mb-1">To</label>
+          <input type="date" id="filter-date-to" name="date_to"
+                 class="border border-gray-200 rounded-lg px-3 py-1.5 text-sm bg-white
+                        focus:outline-none focus:ring-2 focus:ring-brand-primary"
+                 hx-get="/meetings/filter"
+                 hx-trigger="change"
+                 hx-target="#meetings-table-container"
+                 hx-swap="innerHTML"
+                 hx-include="#meeting-filters" />
+        </div>
+        {# Sort #}
+        <div>
+          <label for="filter-sort" class="block text-xs font-medium text-gray-500 mb-1">Sort</label>
+          <select id="filter-sort" name="sort"
+                  class="border border-gray-200 rounded-lg px-3 py-1.5 text-sm bg-white
+                         focus:outline-none focus:ring-2 focus:ring-brand-primary"
+                  hx-get="/meetings/filter"
+                  hx-trigger="change"
+                  hx-target="#meetings-table-container"
+                  hx-swap="innerHTML"
+                  hx-include="#meeting-filters">
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- Meetings Table Container (HTMX target) -->
+    <div id="meetings-table-container">
+      {% include "partials/meetings_table.html" %}
+    </div>
+  </div>
+
+</div>
+
+<!-- Custom Voice Manager (global) -->
+<div class="mt-8">
+  {% include "partials/voice_manager.html" %}
+</div>
+
+<!-- ── Scheduled Meetings — 2-column layout ───────────────── -->
+{% if feature_schedule_enabled %}
+<div class="mt-8 grid grid-cols-1 md:grid-cols-2 gap-8">
+
+  <!-- LEFT: Schedule a Meeting (form) -->
+  <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+    <h2 class="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
+      <span class="text-brand-primary">🗓️</span> Schedule a Meeting
+    </h2>
+
+    <form action="/api/schedules" method="POST" class="space-y-4">
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Label <span class="text-red-500">*</span></label>
+        <input type="text" name="label" required placeholder="Daily Standup"
+               class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm
+                      focus:outline-none focus:ring-2 focus:ring-brand-primary focus:border-transparent"/>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Meeting ID <span class="text-red-500">*</span></label>
+          <input type="text" name="meeting_id" required placeholder="123 456 7890"
+                 class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm
+                        focus:outline-none focus:ring-2 focus:ring-brand-primary focus:border-transparent"/>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Join time <span class="text-red-500">*</span></label>
+          <input type="time" name="join_time" required
+                 class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm
+                        focus:outline-none focus:ring-2 focus:ring-brand-primary focus:border-transparent"/>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Days</label>
+        <input type="text" name="days" value="Mon,Tue,Wed,Thu,Fri" placeholder="daily or Mon,Wed,Fri"
+               class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm
+                      focus:outline-none focus:ring-2 focus:ring-brand-primary focus:border-transparent"/>
+        <p class="text-xs text-gray-400 mt-1">"daily" or comma-separated: Mon, Tue, Wed, Thu, Fri, Sat, Sun</p>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Passcode</label>
+          <input type="text" name="passcode" placeholder="Leave blank if none"
+                 class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm
+                        focus:outline-none focus:ring-2 focus:ring-brand-primary focus:border-transparent"/>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Bot name</label>
+          <input type="text" name="bot_name" placeholder="Nova"
+                 class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm
+                        focus:outline-none focus:ring-2 focus:ring-brand-primary focus:border-transparent"/>
+        </div>
+      </div>
+
+      <!-- Voice selector -->
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1 flex items-center gap-1">
+          🎙️ Bot Voice
+        </label>
+        <select name="voice"
+                class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white
+                       focus:outline-none focus:ring-2 focus:ring-brand-primary focus:border-transparent">
+          {% for v in kyutai_voices %}
+          <option value="{{ v }}"
+                  {% if v == 'alba' %}selected{% endif %}>
+            {% if v.startswith('custom:') %}🎤 {{ v[7:] | replace('-', ' ') | title }}{% else %}{{ v | capitalize }}{% endif %}
+          </option>
+          {% endfor %}
+        </select>
+        <p class="text-xs text-gray-400 mt-1">Voice the bot uses when joining this meeting</p>
+      </div>
+
+      <button type="submit"
+              class="w-full bg-brand-primary hover:bg-blue-700 active:bg-blue-800
+                     text-white font-semibold py-2 px-4 rounded-lg transition-colors">
+        ➕ Add Schedule
+      </button>
+    </form>
+  </div>
+
+  <!-- RIGHT: Planned Schedules -->
+  <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="text-lg font-semibold text-gray-800 flex items-center gap-2">
+        <span>📋</span> Planned Schedules
+      </h2>
+      {% if schedules %}
+      <span class="text-xs text-gray-400">{{ schedules | length }} schedule{{ 's' if schedules | length != 1 else '' }}</span>
+      {% endif %}
+    </div>
+
+    {% if schedules %}
+    <ul class="divide-y divide-gray-100" id="schedule-list">
+      {% for s in schedules %}
+      <li id="schedule-row-{{ s.id }}" class="group py-3">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-medium text-sm text-gray-800">{{ s.label }}</span>
+              <span class="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full font-mono">{{ s.meeting_id }}</span>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap mt-1">
+              <span class="text-xs bg-gray-50 text-gray-500 px-2 py-0.5 rounded-full">{{ s.days }}</span>
+              <span class="text-xs font-semibold text-brand-primary">{{ s.join_time }}</span>
+              <span class="text-xs text-gray-400">as {{ s.bot_name }}</span>
+            </div>
+            {% if s.last_triggered_at %}
+            <p class="text-xs text-gray-400 mt-1">Last ran: {{ s.last_triggered_at.strftime('%b %d %H:%M') }}</p>
+            {% endif %}
+
+            <!-- Per-schedule voice picker -->
+            <div class="mt-2 flex items-center gap-2">
+              <label class="text-xs text-gray-500 shrink-0" for="voice-{{ s.id }}">🎙️</label>
+              <select id="voice-{{ s.id }}"
+                      onchange="zbotUpdateScheduleVoice({{ s.id }}, this.value, this)"
+                      class="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white
+                             focus:outline-none focus:ring-2 focus:ring-brand-primary
+                             max-w-[180px]">
+                {% for v in kyutai_voices %}
+                <option value="{{ v }}"
+                        {% if v == s.voice %}selected{% endif %}>
+                  {% if v.startswith('custom:') %}🎤 {{ v[7:] | replace('-', ' ') | title }}{% else %}{{ v | capitalize }}{% endif %}
+                </option>
+                {% endfor %}
+              </select>
+              <span id="voice-status-{{ s.id }}" class="text-xs text-green-600 hidden">✓</span>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0 pt-0.5">
+            <!-- Enable/disable toggle -->
+            <button onclick="zbotToggleSchedule({{ s.id }}, this)"
+                    class="text-xs px-2 py-1 rounded-full font-medium transition-colors
+                           {% if s.enabled %}bg-green-100 text-green-700 hover:bg-green-200
+                           {% else %}bg-gray-100 text-gray-400 hover:bg-gray-200{% endif %}"
+                    title="{% if s.enabled %}Disable{% else %}Enable{% endif %} this schedule">
+              {% if s.enabled %}On{% else %}Off{% endif %}
+            </button>
+            <!-- Delete -->
+            <button onclick="zbotDeleteSchedule({{ s.id }}, this)"
+                    title="Delete this schedule"
+                    class="opacity-0 group-hover:opacity-100 focus:opacity-100
+                           text-gray-300 hover:text-red-500 active:text-red-700
+                           transition-all duration-150 rounded p-1
+                           focus:outline-none focus:ring-2 focus:ring-red-400">
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor">
+                <path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-gray-400 text-sm text-center py-8">No schedules yet. Add one to auto-join recurring meetings!</p>
+    {% endif %}
+  </div>
+
+</div>
+{% endif %}
+
+<script>
+  async function zbotDeleteMeeting(id, btn) {
+    if (!confirm('Delete this meeting and all its transcripts?')) return;
+    btn.disabled = true;
+    try {
+      const r = await fetch('/api/meetings/' + id, { method: 'DELETE' });
+      if (!r.ok) {
+        const e = await r.json().catch(() => ({}));
+        alert(e.detail || 'Failed to delete meeting.');
+        btn.disabled = false;
+        return;
+      }
+      const row = document.getElementById('meeting-row-' + id);
+      if (row) {
+        row.style.transition = 'opacity 0.3s, max-height 0.3s';
+        row.style.opacity = '0';
+        row.style.maxHeight = '0';
+        row.style.overflow = 'hidden';
+        setTimeout(() => row.remove(), 350);
+      }
+    } catch {
+      alert('Network error.');
+      btn.disabled = false;
+    }
+  }
+
+  async function zbotToggleSchedule(id, btn) {
+    btn.disabled = true;
+    try {
+      const r = await fetch('/api/schedules/' + id + '/toggle', { method: 'PATCH' });
+      if (!r.ok) { alert('Failed to toggle schedule.'); btn.disabled = false; return; }
+      const data = await r.json();
+      btn.textContent = data.enabled ? 'On' : 'Off';
+      btn.className = btn.className.replace(/bg-\w+-\d+ text-\w+-\d+/g, '').trim()
+        + (data.enabled
+            ? ' bg-green-100 text-green-700 hover:bg-green-200'
+            : ' bg-gray-100 text-gray-400 hover:bg-gray-200');
+      btn.disabled = false;
+    } catch { alert('Network error.'); btn.disabled = false; }
+  }
+
+  async function zbotDeleteSchedule(id, btn) {
+    if (!confirm('Delete this schedule?')) return;
+    btn.disabled = true;
+    try {
+      const r = await fetch('/api/schedules/' + id, { method: 'DELETE' });
+      if (!r.ok) { alert('Failed to delete schedule.'); btn.disabled = false; return; }
+      const row = document.getElementById('schedule-row-' + id);
+      if (row) { row.style.opacity = '0'; row.style.transition = 'opacity 0.3s'; setTimeout(() => row.remove(), 300); }
+    } catch { alert('Network error.'); btn.disabled = false; }
+  }
+
+  async function zbotUpdateScheduleVoice(id, voice, sel) {
+    const status = document.getElementById('voice-status-' + id);
+    sel.disabled = true;
+    try {
+      const body = new FormData();
+      body.append('voice', voice);
+      const r = await fetch('/api/schedules/' + id + '/voice', { method: 'PATCH', body });
+      if (!r.ok) { alert('Failed to update voice.'); sel.disabled = false; return; }
+      if (status) { status.classList.remove('hidden'); setTimeout(() => status.classList.add('hidden'), 2000); }
+      sel.disabled = false;
+    } catch { alert('Network error.'); sel.disabled = false; }
+  }
+
+  /* ── Voice management functions ──────────────────────────────────── */
+
+  // Load saved nuance profile for the currently selected voice
+  async function loadVoiceProfile() {
+    const voice = document.getElementById('voice')?.value;
+    if (!voice) return;
+    try {
+      const r = await fetch('/api/voice-profiles/' + encodeURIComponent(voice));
+      if (!r.ok) return;
+      const p = await r.json();
+      document.getElementById('vp-verbal-tics').value = (p.verbal_tics || []).join(', ');
+      document.getElementById('vp-speech-style').value = p.speech_style || '';
+      document.getElementById('vp-tempo').value = p.tempo || 1.0;
+      document.getElementById('tempo-display').textContent = '(' + (p.tempo || 1.0) + '×)';
+      document.getElementById('vp-transitions').value = (p.transitions || []).join(', ');
+    } catch(e) { console.warn('Failed to load voice profile', e); }
+  }
+
+  // Save nuance for currently selected voice (no upload)
+  async function saveNuanceOnly() {
+    const voice = document.getElementById('voice').value;
+    const body = new FormData();
+    body.append('verbal_tics', document.getElementById('vp-verbal-tics').value);
+    body.append('speech_style', document.getElementById('vp-speech-style').value);
+    body.append('tempo', document.getElementById('vp-tempo').value);
+    body.append('transitions', document.getElementById('vp-transitions').value);
+    body.append('greetings', '');
+    try {
+      const r = await fetch('/api/voice-profiles/' + encodeURIComponent(voice), {
+        method: 'PUT', body,
+      });
+      _showVpStatus(r.ok ? '✓ Nuance saved!' : '✗ Failed', r.ok);
+    } catch { alert('Network error.'); }
+  }
+
+  // Upload WAV + save nuance together
+  async function uploadAndSaveVoice() {
+    const name = document.getElementById('cv-name').value.trim();
+    const file = document.getElementById('cv-file').files[0];
+    if (!name) { alert('Enter a voice name.'); return; }
+    if (!file) { alert('Choose a .wav file.'); return; }
+
+    const btn = document.getElementById('btn-upload-voice');
+    btn.disabled = true;
+    btn.textContent = '⏳ Uploading…';
+
+    const body = new FormData();
+    body.append('voice_name', name);
+    body.append('voice_file', file);
+    body.append('verbal_tics', document.getElementById('vp-verbal-tics').value);
+    body.append('speech_style', document.getElementById('vp-speech-style').value);
+    body.append('tempo', document.getElementById('vp-tempo').value);
+    body.append('transitions', document.getElementById('vp-transitions').value);
+    body.append('greetings', '');
+
+    try {
+      const r = await fetch('/api/tts/voices/upload', { method: 'POST', body });
+      if (r.ok) {
+        const html = await r.text();
+        const sel = document.getElementById('voice');
+        sel.outerHTML = html;
+        document.getElementById('voice')?.addEventListener('change', () => {
+          loadVoiceProfile();
+          hideVoicePreview();
+        });
+        _showVpStatus('✓ Voice uploaded & saved!', true);
+        document.getElementById('cv-name').value = '';
+        document.getElementById('cv-file').value = '';
+      } else {
+        const err = await r.json().catch(() => ({ detail: 'Upload failed' }));
+        _showVpStatus('✗ ' + (err.detail || 'Failed'), false);
+      }
+    } catch { alert('Network error.'); }
+    finally {
+      btn.disabled = false;
+      btn.textContent = '💾 Upload & Save';
+    }
+  }
+
+  // Test the currently selected voice from the dropdown
+  async function testCurrentVoice() {
+    const voice = document.getElementById('voice').value;
+    await _testVoice(voice, 'btn-test-voice', 'test-voice-icon');
+  }
+
+  // Test the voice being uploaded (or current if no WAV selected)
+  async function testUploadedVoice() {
+    const name = document.getElementById('cv-name').value.trim();
+    const file = document.getElementById('cv-file').files[0];
+    if (name && file) {
+      const btn = document.getElementById('btn-test-upload');
+      btn.disabled = true;
+      btn.textContent = '⏳ Generating…';
+
+      const uploadBody = new FormData();
+      uploadBody.append('voice_name', name);
+      uploadBody.append('voice_file', file);
+      uploadBody.append('verbal_tics', document.getElementById('vp-verbal-tics').value);
+      uploadBody.append('speech_style', document.getElementById('vp-speech-style').value);
+      uploadBody.append('tempo', document.getElementById('vp-tempo').value);
+      uploadBody.append('transitions', document.getElementById('vp-transitions').value);
+      uploadBody.append('greetings', '');
+
+      try {
+        const upR = await fetch('/api/tts/voices/upload', { method: 'POST', body: uploadBody });
+        if (upR.ok) {
+          const html = await upR.text();
+          const sel = document.getElementById('voice');
+          sel.outerHTML = html;
+          document.getElementById('voice')?.addEventListener('change', () => {
+            loadVoiceProfile();
+            hideVoicePreview();
+          });
+          await _testVoice('custom:' + name.toLowerCase().replace(/\s+/g, '-'), 'btn-test-upload', null);
+          _showVpStatus('✓ Uploaded & testing!', true);
+          document.getElementById('cv-name').value = '';
+          document.getElementById('cv-file').value = '';
+        } else {
+          const err = await upR.json().catch(() => ({ detail: 'Upload failed' }));
+          alert(err.detail || 'Upload failed');
+        }
+      } catch { alert('Network error.'); }
+      finally {
+        btn.disabled = false;
+        btn.textContent = '🔊 Test Voice';
+      }
+    } else {
+      await testCurrentVoice();
+    }
+  }
+
+  // Core test — calls /api/tts/voices/test and plays the audio
+  async function _testVoice(voice, btnId, iconId) {
+    const btn = document.getElementById(btnId);
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Generating…'; }
+
+    try {
+      const body = new FormData();
+      body.append('voice', voice);
+      body.append('text', 'Hi everyone, great to be here! Let me know if you need anything.');
+
+      const r = await fetch('/api/tts/voices/test', { method: 'POST', body });
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({ detail: 'TTS failed' }));
+        alert(err.detail || 'Test failed');
+        return;
+      }
+      const data = await r.json();
+      if (data.audio_b64) {
+        const audioEl = document.getElementById('voice-preview-audio');
+        audioEl.src = 'data:audio/wav;base64,' + data.audio_b64;
+        document.getElementById('voice-preview').classList.remove('hidden');
+        audioEl.play().catch(() => {});
+      }
+    } catch { alert('Network error.'); }
+    finally {
+      if (btn) {
+        btn.disabled = false;
+        if (iconId) {
+          btn.innerHTML = '<span id="' + iconId + '">🔊</span> Test';
+        } else {
+          btn.textContent = '🔊 Test Voice';
+        }
+      }
+    }
+  }
+
+  function hideVoicePreview() {
+    document.getElementById('voice-preview')?.classList.add('hidden');
+  }
+
+  function resetNuanceFields() {
+    document.getElementById('vp-verbal-tics').value = '';
+    document.getElementById('vp-speech-style').value = '';
+    document.getElementById('vp-tempo').value = '1.0';
+    document.getElementById('tempo-display').textContent = '(1.0×)';
+    document.getElementById('vp-transitions').value = '';
+    hideVoicePreview();
+  }
+
+  function _showVpStatus(msg, ok) {
+    const status = document.getElementById('vp-status');
+    status.textContent = msg;
+    status.className = 'text-xs self-center ' + (ok ? 'text-green-600' : 'text-red-600');
+    status.classList.remove('hidden');
+    setTimeout(() => status.classList.add('hidden'), 3000);
+  }
+
+  // Load profile when voice dropdown changes
+  document.getElementById('voice')?.addEventListener('change', () => {
+    loadVoiceProfile();
+    hideVoicePreview();
+  });
+</script>
+
+{% endblock %}

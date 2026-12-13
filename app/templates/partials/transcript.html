@@ -1,0 +1,252 @@
+{# Enhanced transcript viewer with speaker colors, search, and timestamps #}
+{% if transcripts %}
+
+{# Search bar #}
+<div class="flex items-center gap-2 mb-3 bg-gray-50 rounded-lg px-3 py-2 border border-gray-100"
+     id="transcript-search-bar">
+  <svg class="w-4 h-4 text-gray-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+          d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+  </svg>
+  <input type="text" id="transcript-search-input"
+         placeholder="Search transcript… (Ctrl+F)"
+         autocomplete="off"
+         class="flex-1 bg-transparent text-sm text-gray-700 placeholder-gray-400
+                focus:outline-none"
+         oninput="zbotSearchTranscript(this.value)" />
+  <span id="transcript-search-count" class="text-xs text-gray-400 hidden"></span>
+  <button id="transcript-search-prev" onclick="zbotSearchNav(-1)" title="Previous match (Shift+Enter)"
+          class="hidden text-gray-400 hover:text-brand-primary p-1 rounded transition-colors
+                 focus:outline-none focus:ring-2 focus:ring-brand-primary">
+    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/>
+    </svg>
+  </button>
+  <button id="transcript-search-next" onclick="zbotSearchNav(1)" title="Next match (Enter)"
+          class="hidden text-gray-400 hover:text-brand-primary p-1 rounded transition-colors
+                 focus:outline-none focus:ring-2 focus:ring-brand-primary">
+    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+    </svg>
+  </button>
+  <button id="transcript-search-clear" onclick="zbotClearSearch()" title="Clear search"
+          class="hidden text-gray-400 hover:text-red-500 p-1 rounded transition-colors
+                 focus:outline-none focus:ring-2 focus:ring-red-400">
+    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+    </svg>
+  </button>
+</div>
+
+{# Speaker legend #}
+{% set speakers = transcripts | map(attribute='speaker') | select('string') | unique | list %}
+{% if speakers | length > 1 %}
+<div class="flex flex-wrap items-center gap-2 mb-3" id="speaker-legend">
+  <span class="text-xs text-gray-500">Speakers:</span>
+  {% for speaker in speakers %}
+  {% set color_idx = loop.index0 % 6 %}
+  <span class="text-xs font-medium px-2 py-0.5 rounded-full
+    {% if color_idx == 0 %}bg-blue-100 text-blue-700
+    {% elif color_idx == 1 %}bg-emerald-100 text-emerald-700
+    {% elif color_idx == 2 %}bg-purple-100 text-purple-700
+    {% elif color_idx == 3 %}bg-amber-100 text-amber-700
+    {% elif color_idx == 4 %}bg-rose-100 text-rose-700
+    {% else %}bg-cyan-100 text-cyan-700{% endif %}">
+    {{ speaker or 'Unknown' }}
+  </span>
+  {% endfor %}
+</div>
+{% endif %}
+
+{# Transcript lines #}
+<ul class="space-y-1 max-h-[60vh] overflow-y-auto pr-1" id="transcript-list">
+  {% set ns = namespace(speaker_colors={}) %}
+  {% set colors = ['text-blue-700', 'text-emerald-700', 'text-purple-700', 'text-amber-700', 'text-rose-700', 'text-cyan-700'] %}
+  {% set bg_colors = ['bg-blue-50', 'bg-emerald-50', 'bg-purple-50', 'bg-amber-50', 'bg-rose-50', 'bg-cyan-50'] %}
+  {% for t in transcripts %}
+  {% set speaker_name = t.speaker or 'Unknown' %}
+  {% if speaker_name not in ns.speaker_colors %}
+    {% set _ = ns.speaker_colors.update({speaker_name: ns.speaker_colors | length % 6}) %}
+  {% endif %}
+  {% set cidx = ns.speaker_colors[speaker_name] %}
+  <li id="transcript-row-{{ t.id }}"
+      class="group flex gap-3 text-sm items-start rounded-lg px-2 py-1.5
+             hover:{{ bg_colors[cidx] }} transition-colors transcript-line"
+      data-speaker="{{ speaker_name }}"
+      data-text="{{ t.text | lower }}">
+
+    {# Timestamp #}
+    <span class="text-gray-400 text-xs whitespace-nowrap pt-0.5 shrink-0 w-14 font-mono"
+          title="{{ t.created_at.strftime('%Y-%m-%d %H:%M:%S') }}">
+      {{ t.created_at.strftime('%H:%M:%S') }}
+    </span>
+
+    {# Speaker #}
+    <span class="font-semibold {{ colors[cidx] }} whitespace-nowrap shrink-0 min-w-[5rem] text-right">
+      {{ speaker_name }}:
+    </span>
+
+    {# Transcript text #}
+    <span class="text-gray-800 leading-relaxed flex-1 transcript-text">{{ t.text }}</span>
+
+    {# Delete button — revealed on row hover #}
+    <button
+      hx-delete="/api/transcripts/{{ t.id }}"
+      hx-target="#transcript-row-{{ t.id }}"
+      hx-swap="outerHTML swap:200ms"
+      hx-confirm="Remove this line?"
+      title="Delete this line"
+      aria-label="Delete transcript line"
+      class="opacity-0 group-hover:opacity-100 focus:opacity-100
+             shrink-0 ml-1 mt-0.5
+             text-gray-300 hover:text-red-500 active:text-red-700
+             transition-all duration-150 rounded p-0.5
+             focus:outline-none focus:ring-2 focus:ring-red-400">
+      <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 20 20"
+           fill="currentColor" aria-hidden="true">
+        <path fill-rule="evenodd"
+              d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2
+                 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1
+                 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1
+                 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z"
+              clip-rule="evenodd"/>
+      </svg>
+    </button>
+  </li>
+  {% endfor %}
+</ul>
+
+{# Export buttons #}
+<div class="flex items-center gap-2 mt-3 pt-3 border-t border-gray-100" id="transcript-export">
+  <span class="text-xs text-gray-400">Export:</span>
+  {% set mid = transcripts[0].meeting_id if transcripts else '' %}
+  <a href="/api/meetings/{{ mid }}/transcript" target="_blank"
+     class="text-xs bg-gray-50 hover:bg-gray-100 text-gray-600 px-2 py-1 rounded transition-colors"
+     title="Download as JSON">JSON</a>
+</div>
+
+<script>
+  // Auto-scroll to bottom on new entries
+  const list = document.getElementById('transcript-list');
+  if (list) list.scrollTop = list.scrollHeight;
+
+  // Search state
+  let _searchMatches = [];
+  let _searchIdx = -1;
+
+  function zbotSearchTranscript(query) {
+    const q = query.trim().toLowerCase();
+    const lines = document.querySelectorAll('.transcript-line');
+    const countEl = document.getElementById('transcript-search-count');
+    const prevBtn = document.getElementById('transcript-search-prev');
+    const nextBtn = document.getElementById('transcript-search-next');
+    const clearBtn = document.getElementById('transcript-search-clear');
+
+    // Reset all highlights
+    lines.forEach(li => {
+      li.classList.remove('ring-2', 'ring-brand-accent', 'bg-yellow-50');
+      const textSpan = li.querySelector('.transcript-text');
+      if (textSpan && textSpan._originalText) {
+        textSpan.textContent = textSpan._originalText;
+      }
+    });
+
+    if (!q) {
+      _searchMatches = [];
+      _searchIdx = -1;
+      countEl.classList.add('hidden');
+      prevBtn.classList.add('hidden');
+      nextBtn.classList.add('hidden');
+      clearBtn.classList.add('hidden');
+      return;
+    }
+
+    _searchMatches = [];
+    lines.forEach(li => {
+      const textSpan = li.querySelector('.transcript-text');
+      if (!textSpan) return;
+      const text = textSpan.textContent;
+      if (!textSpan._originalText) textSpan._originalText = text;
+
+      if (text.toLowerCase().includes(q)) {
+        _searchMatches.push(li);
+        // Highlight matching text
+        const regex = new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi');
+        textSpan.innerHTML = text.replace(regex,
+          '<mark class="bg-brand-accent text-gray-900 rounded px-0.5">$1</mark>');
+      }
+    });
+
+    countEl.textContent = _searchMatches.length + ' match' + (_searchMatches.length !== 1 ? 'es' : '');
+    countEl.classList.toggle('hidden', _searchMatches.length === 0);
+    prevBtn.classList.toggle('hidden', _searchMatches.length === 0);
+    nextBtn.classList.toggle('hidden', _searchMatches.length === 0);
+    clearBtn.classList.remove('hidden');
+
+    if (_searchMatches.length > 0) {
+      _searchIdx = 0;
+      _highlightCurrent();
+    } else {
+      _searchIdx = -1;
+    }
+  }
+
+  function zbotSearchNav(direction) {
+    if (_searchMatches.length === 0) return;
+    // Remove current highlight
+    if (_searchIdx >= 0) {
+      _searchMatches[_searchIdx].classList.remove('ring-2', 'ring-brand-accent', 'bg-yellow-50');
+    }
+    _searchIdx = (_searchIdx + direction + _searchMatches.length) % _searchMatches.length;
+    _highlightCurrent();
+  }
+
+  function _highlightCurrent() {
+    if (_searchIdx < 0 || _searchIdx >= _searchMatches.length) return;
+    const el = _searchMatches[_searchIdx];
+    el.classList.add('ring-2', 'ring-brand-accent', 'bg-yellow-50');
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const countEl = document.getElementById('transcript-search-count');
+    countEl.textContent = (_searchIdx + 1) + ' of ' + _searchMatches.length;
+  }
+
+  function zbotClearSearch() {
+    const input = document.getElementById('transcript-search-input');
+    if (input) { input.value = ''; }
+    zbotSearchTranscript('');
+  }
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', function(e) {
+    // Ctrl+F or Cmd+F focuses search
+    if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
+      const input = document.getElementById('transcript-search-input');
+      if (input) {
+        e.preventDefault();
+        input.focus();
+        input.select();
+      }
+    }
+    // Enter/Shift+Enter for next/prev match when search focused
+    const input = document.getElementById('transcript-search-input');
+    if (document.activeElement === input && e.key === 'Enter') {
+      e.preventDefault();
+      zbotSearchNav(e.shiftKey ? -1 : 1);
+    }
+    // Escape clears search
+    if (e.key === 'Escape' && document.activeElement === input) {
+      zbotClearSearch();
+      input.blur();
+    }
+  });
+</script>
+{% else %}
+<div class="text-center py-12 text-gray-400">
+  {% if is_active %}
+  <p class="text-sm">Waiting for speech… (polling every 3s)</p>
+  <p class="text-xs mt-1">Ensure speakers are on in the Zoom window.</p>
+  {% else %}
+  <p class="text-sm">No transcript recorded for this meeting.</p>
+  {% endif %}
+</div>
+{% endif %}

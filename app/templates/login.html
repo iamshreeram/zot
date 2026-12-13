@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light" />
+  <title>Sign in · {{ enterprise_name }} {{ app_display_name }}</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%3C/text%3E%3C/svg%3E">
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              primary:          '{{ tenant_theme }}',
+              'primary-hover':   'color-mix(in srgb, {{ tenant_theme }} 88%, black)',
+              'primary-pressed': 'color-mix(in srgb, {{ tenant_theme }} 76%, black)',
+              'primary-dark':    'color-mix(in srgb, {{ tenant_theme }} 55%, black)',
+              accent:          '{{ tenant_theme_accent }}',
+              'accent-hover':  'color-mix(in srgb, {{ tenant_theme_accent }} 90%, black)',
+              error:   '#ea1100',  // red.100
+              ink:     '#1a1a1a',  // gray.160 — body text
+              muted:   '#5e5e5e',  // gray.110 — secondary text
+              line:    '#dadce0',  // gray.50 — borders
+            }
+          },
+          fontFamily: {
+            sans: ['"Bogle"', '"Segoe UI"', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Reduce CLS — set body bg before Tailwind loads */
+    html, body { background: #f5f7fb; }
+
+    /* Subtle radial glow behind the brand panel */
+    .brand-glow {
+      background:
+        radial-gradient(circle at 25% 15%, rgba(255,194,32,0.18) 0%, transparent 45%),
+        radial-gradient(circle at 80% 90%, rgba(0,158,219,0.22) 0%, transparent 40%),
+        linear-gradient(135deg, {{ tenant_theme }} 0%, color-mix(in srgb, {{ tenant_theme }} 45%, black) 100%);
+    }
+    /* Spark animation in brand panel */
+    @keyframes spark-pulse {
+      0%, 100% { transform: scale(1) rotate(0deg);   opacity: .95; }
+      50%      { transform: scale(1.06) rotate(15deg); opacity: 1; }
+    }
+    .spark-animate { animation: spark-pulse 4s ease-in-out infinite; transform-origin: center; }
+
+    /* Form input focus ring — brand color, ~3:1 against white bg */
+    .input:focus {
+      outline: none;
+      border-color: {{ tenant_theme }};
+      box-shadow: 0 0 0 3px color-mix(in srgb, {{ tenant_theme }} 25%, transparent);
+    }
+
+    /* Disabled state during submit */
+    .btn-primary[aria-busy="true"] { cursor: progress; opacity: 0.7; }
+    .btn-primary[aria-busy="true"] .btn-label { visibility: hidden; }
+    .btn-primary .spinner { display: none; }
+    .btn-primary[aria-busy="true"] .spinner { display: block; }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner {
+      width: 1.25rem; height: 1.25rem;
+      border: 2px solid rgba(255,255,255,0.4);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    /* Reduced motion respect */
+    @media (prefers-reduced-motion: reduce) {
+      .spark-animate, .spinner { animation: none; }
+    }
+  </style>
+</head>
+
+<body class="min-h-screen bg-gray-50 font-sans text-brand-ink antialiased">
+
+  <!-- Skip link for screen-reader / keyboard users -->
+  <a href="#login-form"
+     class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50
+            focus:bg-brand-primary focus:text-white focus:px-4 focus:py-2 focus:rounded">
+    Skip to sign-in form
+  </a>
+
+  <div class="min-h-screen flex flex-col lg:flex-row">
+
+    <!-- ───── Brand panel (left on desktop, header on mobile) ───── -->
+    <aside class="brand-glow text-white lg:w-1/2 lg:min-h-screen
+                  px-8 py-10 lg:px-16 lg:py-20 flex flex-col justify-between
+                  relative overflow-hidden">
+
+      <!-- Top: brand mark -->
+      <div class="flex items-center gap-3 z-10">
+        <!-- Spark icon -->
+        <svg class="spark-animate" width="40" height="40" viewBox="0 0 100 100"
+             fill="{{ tenant_theme_accent }}" aria-hidden="true">
+          <path d="M50 5 L57 38 L90 31 L62 50 L90 69 L57 62 L50 95 L43 62 L10 69 L38 50 L10 31 L43 38 Z"/>
+        </svg>
+        <div>
+          <div class="text-xl font-bold tracking-tight leading-none">{{ enterprise_name }}</div>
+          <div class="text-xs uppercase tracking-[0.18em] text-blue-100/80 mt-1">
+            {{ app_display_name }}
+          </div>
+        </div>
+      </div>
+
+      <!-- Middle: pitch (hidden on mobile to keep header tight) -->
+      <div class="hidden lg:block z-10 max-w-md">
+        <h1 class="text-4xl font-bold leading-tight mb-4">
+          Every meeting,<br>
+          <span class="text-brand-accent">captured automatically.</span>
+        </h1>
+        <p class="text-blue-50 text-lg leading-relaxed mb-10">
+          ZBot joins your Zoom and Microsoft Teams calls, transcribes in real
+          time, and surfaces summaries and action items — so your team stays
+          focused on the conversation.
+        </p>
+
+        <ul class="space-y-4 text-blue-50">
+          <li class="flex items-start gap-3">
+            <svg class="w-5 h-5 mt-1 flex-shrink-0 text-brand-accent"
+                 fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+              <path fill-rule="evenodd"
+                    d="M16.7 5.3a1 1 0 010 1.4l-8 8a1 1 0 01-1.4 0l-4-4a1 1 0 011.4-1.4L8 12.6l7.3-7.3a1 1 0 011.4 0z"
+                    clip-rule="evenodd"/>
+            </svg>
+            <span>Real-time transcription with speaker attribution</span>
+          </li>
+          <li class="flex items-start gap-3">
+            <svg class="w-5 h-5 mt-1 flex-shrink-0 text-brand-accent"
+                 fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+              <path fill-rule="evenodd"
+                    d="M16.7 5.3a1 1 0 010 1.4l-8 8a1 1 0 01-1.4 0l-4-4a1 1 0 011.4-1.4L8 12.6l7.3-7.3a1 1 0 011.4 0z"
+                    clip-rule="evenodd"/>
+            </svg>
+            <span>AI-powered summaries and action items</span>
+          </li>
+          <li class="flex items-start gap-3">
+            <svg class="w-5 h-5 mt-1 flex-shrink-0 text-brand-accent"
+                 fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+              <path fill-rule="evenodd"
+                    d="M16.7 5.3a1 1 0 010 1.4l-8 8a1 1 0 01-1.4 0l-4-4a1 1 0 011.4-1.4L8 12.6l7.3-7.3a1 1 0 011.4 0z"
+                    clip-rule="evenodd"/>
+            </svg>
+            <span>Voice-cloned replies — the bot can talk back as you</span>
+          </li>
+          <li class="flex items-start gap-3">
+            <svg class="w-5 h-5 mt-1 flex-shrink-0 text-brand-accent"
+                 fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+              <path fill-rule="evenodd"
+                    d="M16.7 5.3a1 1 0 010 1.4l-8 8a1 1 0 01-1.4 0l-4-4a1 1 0 011.4-1.4L8 12.6l7.3-7.3a1 1 0 011.4 0z"
+                    clip-rule="evenodd"/>
+            </svg>
+            <span>Self-hosted on your Mac, your team's server, or the cloud</span>
+          </li>
+        </ul>
+      </div>
+
+      <!-- Footer: trust / security -->
+      <div class="hidden lg:flex items-center gap-2 text-xs text-blue-100/70 z-10">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"
+             aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+        </svg>
+        <span>{{ enterprise_name }} network required · Internal use only</span>
+      </div>
+    </aside>
+
+    <!-- ───── Sign-in form panel ───── -->
+    <main class="flex-1 flex items-center justify-center px-6 py-12 sm:py-16 lg:px-16">
+      <div class="w-full max-w-md">
+
+        <header class="mb-8">
+          <h2 class="text-3xl font-bold text-brand-ink">Sign in</h2>
+          <p class="text-brand-muted mt-2">
+            Welcome back. Enter your credentials to access ZBot.
+          </p>
+        </header>
+
+        {% if error %}
+        <div role="alert" aria-live="assertive"
+             class="mb-6 flex items-start gap-3 p-4 rounded-lg
+                    bg-red-50 border border-red-200 text-red-900">
+          <svg class="w-5 h-5 mt-0.5 flex-shrink-0 text-brand-error"
+               fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+            <path fill-rule="evenodd"
+                  d="M18 10A8 8 0 11 2 10a8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z"
+                  clip-rule="evenodd"/>
+          </svg>
+          <div>
+            <p class="font-semibold text-sm">Sign-in failed</p>
+            <p class="text-sm mt-0.5">{{ error }}</p>
+          </div>
+        </div>
+        {% endif %}
+
+        <form id="login-form" method="POST" action="/auth/login"
+              class="space-y-5" novalidate>
+
+          {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+
+          <!-- Username -->
+          <div>
+            <label for="username"
+                   class="block text-sm font-medium text-brand-ink mb-1.5">
+              Username
+            </label>
+            <input
+              type="text"
+              name="username"
+              id="username"
+              required
+              autofocus
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
+              aria-required="true"
+              {% if error %}aria-invalid="true"{% endif %}
+              class="input w-full px-4 py-3 bg-white border-2 border-brand-line
+                     rounded-lg text-brand-ink placeholder-gray-400
+                     transition-colors duration-150"
+              placeholder="your.username"
+            />
+          </div>
+
+          <!-- Password with show/hide -->
+          <div>
+            <label for="password"
+                   class="block text-sm font-medium text-brand-ink mb-1.5">
+              Password
+            </label>
+            <div class="relative">
+              <input
+                type="password"
+                name="password"
+                id="password"
+                required
+                autocomplete="current-password"
+                aria-required="true"
+                aria-describedby="caps-lock-warning"
+                {% if error %}aria-invalid="true"{% endif %}
+                class="input w-full px-4 py-3 pr-12 bg-white border-2 border-brand-line
+                       rounded-lg text-brand-ink placeholder-gray-400
+                       transition-colors duration-150"
+                placeholder="••••••••"
+              />
+              <button
+                type="button"
+                id="toggle-password"
+                aria-label="Show password"
+                aria-pressed="false"
+                class="absolute right-2 top-1/2 -translate-y-1/2
+                       w-10 h-10 flex items-center justify-center
+                       text-brand-muted hover:text-brand-primary
+                       rounded-md focus:outline-none focus:ring-2
+                       focus:ring-brand-primary/40 transition-colors">
+                <!-- Eye icon (shown when password hidden) -->
+                <svg id="eye-icon" class="w-5 h-5" fill="none" stroke="currentColor"
+                     viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M2.5 12C4 7.5 7.7 4.5 12 4.5s8 3 9.5 7.5c-1.5 4.5-5.2 7.5-9.5 7.5S4 16.5 2.5 12z"/>
+                </svg>
+                <!-- Eye-off icon (shown when password visible) -->
+                <svg id="eye-off-icon" class="w-5 h-5 hidden" fill="none"
+                     stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M3 3l18 18M10.5 10.7a2 2 0 002.8 2.8M9.4 5.6A9.8 9.8 0 0112 5.3c4.3 0 8 3 9.5 7.5a10 10 0 01-3 4.4M6.5 6.6A10 10 0 002.5 12c1.5 4.5 5.2 7.5 9.5 7.5 1.6 0 3.2-.4 4.5-1.2"/>
+                </svg>
+              </button>
+            </div>
+            <p id="caps-lock-warning"
+               class="hidden mt-2 text-sm text-brand-error font-medium"
+               role="status">
+               Caps Lock is on
+            </p>
+          </div>
+
+          <!-- Submit -->
+          <button
+            type="submit"
+            id="submit-btn"
+            class="btn-primary relative w-full bg-brand-primary text-white font-semibold
+                   py-3 px-4 rounded-lg
+                   hover:bg-brand-primary-hover active:bg-brand-primary-pressed
+                   focus:outline-none focus:ring-4 focus:ring-brand-primary/30
+                   disabled:opacity-50 disabled:cursor-not-allowed
+                   transition-colors duration-150">
+            <span class="btn-label">Sign in</span>
+            <span class="spinner absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
+                  aria-hidden="true"></span>
+          </button>
+        </form>
+
+        <p class="mt-8 text-center text-sm text-brand-muted">
+          Don't have an account?
+          <a href="/auth/signup"
+             class="font-semibold text-brand-primary hover:text-brand-primary-hover
+                    hover:underline focus:outline-none focus:ring-2
+                    focus:ring-brand-primary/40 rounded">
+            Create one
+          </a>
+        </p>
+
+        <!-- Mobile-only trust line -->
+        <p class="lg:hidden mt-8 text-center text-xs text-brand-muted">
+          {{ enterprise_name }} network required · Internal use only
+        </p>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    // ─── Password show/hide ────────────────────────────────────────────
+    (function () {
+      const btn = document.getElementById('toggle-password');
+      const pwd = document.getElementById('password');
+      const eye = document.getElementById('eye-icon');
+      const eyeOff = document.getElementById('eye-off-icon');
+
+      btn.addEventListener('click', function () {
+        const showing = pwd.type === 'text';
+        pwd.type = showing ? 'password' : 'text';
+        btn.setAttribute('aria-pressed', String(!showing));
+        btn.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+        eye.classList.toggle('hidden', !showing);
+        eyeOff.classList.toggle('hidden', showing);
+      });
+    })();
+
+    // ─── Caps Lock warning ────────────────────────────────────────────
+    (function () {
+      const pwd = document.getElementById('password');
+      const warn = document.getElementById('caps-lock-warning');
+
+      function check(e) {
+        const on = e.getModifierState && e.getModifierState('CapsLock');
+        warn.classList.toggle('hidden', !on);
+      }
+      pwd.addEventListener('keydown', check);
+      pwd.addEventListener('keyup', check);
+      pwd.addEventListener('blur', function () { warn.classList.add('hidden'); });
+    })();
+
+    // ─── Submit button loading state ──────────────────────────────────
+    (function () {
+      const form = document.getElementById('login-form');
+      const btn = document.getElementById('submit-btn');
+      form.addEventListener('submit', function () {
+        // Let native validation run first
+        if (!form.checkValidity()) return;
+        btn.setAttribute('aria-busy', 'true');
+        btn.disabled = true;
+      });
+    })();
+  </script>
+</body>
+</html>

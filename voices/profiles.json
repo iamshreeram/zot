@@ -1,0 +1,37 @@
+{
+  "custom:sample-voice-a": {
+    "verbal_tics": [
+      "kind of"
+    ],
+    "speech_style": "casual, fast-paced conversational style",
+    "tempo": 1.25,
+    "transitions": [
+      "kind of"
+    ],
+    "greetings": []
+  },
+  "custom:test-voice": {
+    "verbal_tics": [
+      "kind of",
+      "you know"
+    ],
+    "speech_style": "Upbeat and energetic",
+    "tempo": 1.1,
+    "transitions": [
+      "so basically",
+      "the thing is"
+    ],
+    "greetings": []
+  },
+  "custom:sample-voice-b": {
+    "verbal_tics": [
+      "kind of"
+    ],
+    "speech_style": "casual, fast-paced conversational style",
+    "tempo": 1.25,
+    "transitions": [
+      "kind of"
+    ],
+    "greetings": []
+  }
+}

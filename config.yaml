@@ -1,0 +1,240 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# ZBot configuration — all non-secret defaults live here.
+# Override any value by setting the equivalent env var or adding it to .env.
+# Env var name = field name in UPPER_SNAKE_CASE (e.g. bot_name → BOT_NAME).
+#
+# Priority (highest → lowest):
+#   environment variable > .env file > this file > pydantic defaults
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+# ── Application ──────────────────────────────────────────────────────────────
+app_host: "0.0.0.0"      # bind address; use 127.0.0.1 for localhost-only
+app_port: 8765
+environment: development  # development | production
+secret_key: "change-me-in-production"  # OVERRIDE in .env — used for session cookies
+
+# ── White-label / tenant branding ─────────────────────────────────────────────
+# Rebrand the whole app for any company. Override per deployment via env:
+#   ENTERPRISE_NAME="Acme Corp"   TENANT_THEME="#7B2D8E"
+enterprise_name: "Your Company"        # tenant/company name shown throughout the UI
+app_display_name: "Meeting Transcriber"  # product name shown after the tenant name
+tenant_theme: "#2563eb"              # primary brand color (hex) — drives the UI theme
+tenant_theme_accent: "#f59e0b"       # accent/secondary brand color (hex)
+
+
+# ── Database ─────────────────────────────────────────────────────────────────
+database_url: "sqlite+aiosqlite:///zbot.db"
+# PostgreSQL example:
+# database_url: "postgresql+asyncpg://zbot:PASSWORD@postgres:5432/zbot"
+
+
+# ── Feature Flags ────────────────────────────────────────────────────────────
+# Each flag can be toggled in .env without touching code.
+
+# Bot speaks in the meeting via WebRTC audio injection
+tts_enabled: true
+
+# Bot auto-replies in Zoom chat when its name is mentioned
+llm_chat_reply_enabled: true
+
+# Transcription method: "captions" (Zoom live captions) | "audio" (Whisper)
+# captions = pull Zoom's DOM live-captions and push to Kafka; Whisper/WebRTC
+# recorder is NOT injected (avoids Whisper hallucinating gibberish).
+transcription_source: captions
+
+# Poll Zoom REST API for participant names (requires zoom_account_id/client_id/secret)
+feature_zoom_api: false
+
+# Enable /api/debug/* diagnostic endpoints
+feature_debug: true
+
+# Enable Teams meeting support (false = fall back to Zoom regardless of meeting_platform)
+feature_teams_enabled: true
+
+# Detect and post action items in chat during the meeting (real-time per segment + on-demand)
+feature_action_items_enabled: true
+
+# Use LLM to classify action item executability (LOCAL vs EXTERNAL).
+# true  → LLM makes the call (gemma3 / gpt-4o via ollama_enabled flag)
+# false → fast keyword fallback (no LLM call, instant)
+feature_llm_classification_enabled: false
+
+
+# ── Bot identity ─────────────────────────────────────────────────────────────
+bot_name: "ZBot"
+# Comma-separated extra trigger words — bot responds to any of these
+bot_aliases: "zbot,z bot,zee bot,seabot,see bot,c bot,the bot,bought,robot,boy"
+# Show the Chromium browser window (false = headless)
+show_browser: false
+
+
+# ── Meeting Platform ─────────────────────────────────────────────────────────
+meeting_platform: teams   # zoom | teams
+browser_executable: ""   # "" = use Playwright's bundled Chromium (required in containers)
+
+
+# ── Zoom Server-to-Server OAuth (optional) ───────────────────────────────────
+# Enables accurate speaker names from Zoom REST API.
+# Get credentials at marketplace.zoom.us → Server-to-Server OAuth app.
+# Required scopes: dashboard_meetings:read:admin, meeting:read:admin
+zoom_account_id: ""
+zoom_client_id: ""
+zoom_client_secret: ""    # set in .env — do not commit
+
+
+# ── LLM Provider ──────────────────────────────────────────────────────────────────────────
+# ollama_enabled: true  → local Ollama (no API key needed)
+# ollama_enabled: false → OpenAI-compatible API at llm_api_base (needs llm_api_key)
+ollama_enabled: false
+
+# Ollama
+ollama_base_url: "http://localhost:11434/v1"
+ollama_model: gemma3:4b
+
+# ── OpenAI-compatible LLM endpoint ───────────────────────────────────────────────────────────────
+# Works with any server implementing the OpenAI chat-completions API.
+# Set LLM_API_KEY in .env — the key is a secret, never commit it.
+llm_api_key: ""   # override in .env
+llm_api_base: "https://api.openai.com/v1"   # do NOT include /chat/completions
+llm_model: "gpt-4o-mini"
+
+
+# ── TTS (Text-to-Speech) ─────────────────────────────────────────────────────
+# Requires tts_enabled: true above.
+tts_provider: kyutai      # kyutai | qwen
+
+hf_token: ""              # HuggingFace token for model downloads — set in .env
+
+# Kyutai pocket-TTS
+kyutai_enabled: true
+kyutai_cli: ".venv/bin/python3"
+kyutai_voice: alba        # built-in voice name OR path to .wav for voice cloning
+kyutai_daemon_port: 8766  # >0 = daemon mode (model stays loaded); 0 = subprocess per call
+
+# Qwen3-TTS
+qwen_enabled: false
+qwen_cli: ".venv/bin/python3"
+qwen_device: cpu          # cpu | mps | cuda
+qwen_model_path: ""       # local model path — avoids HuggingFace download
+qwen_daemon_port: 8766
+qwen_language: English
+qwen_speaker: Ryan
+qwen_ref_audio: ""        # voice cloning reference audio
+qwen_ref_text: ""
+qwen_voice_instruct: ""
+
+
+# ── Audio Transcription (Whisper) ────────────────────────────────────────────
+# Used when transcription_source: audio
+whisper_model: base       # tiny | base | small | medium | large-v3 | distil-large-v3
+audio_chunk_seconds: 5    # 3 = near-realtime | 5 = balanced | 10 = best accuracy
+whisper_beam_size: 1      # 1 = fastest (near-identical accuracy on our tests) | 5 = accurate
+whisper_cpu_threads: 8    # 0 = auto; pin to the pod CPU limit (avoid oversubscription; more threads than cores HURTS)
+whisper_compute_type: ""  # "" = auto (int8 CPU / float16 GPU) | int8_float32 | float32
+whisper_sample_rate: 16000        # PCM rate captured in-browser + fed to Whisper
+whisper_no_speech_threshold: 0.6  # drop segments above this no-speech probability
+whisper_log_prob_threshold: -1.0  # drop low-confidence segments
+whisper_vad_min_silence_ms: 400   # VAD: split on pauses >= this many ms
+whisper_vad_speech_pad_ms: 200    # VAD: keep this much audio around detected speech
+
+
+# ── Chat Reply ───────────────────────────────────────────────────────────────
+# Requires llm_chat_reply_enabled: true above.
+chat_reply_debounce_ms: 400   # wait this long after last mention before replying
+# Turn-taking: hold the bot's speech (acks + replies) until the human speaker
+# pauses, so the bot doesn't talk over them.
+speak_wait_for_silence: true
+speak_silence_quiet_s: 2.5    # required gap (s) of no human speech before the bot speaks (captions arrive in coarse bursts; <2.5s false-fires mid-sentence)
+speak_wait_max_s: 8.0         # after this long, speak anyway (never stay silent forever)
+llm_transcript_context_enabled: true
+llm_transcript_context_lines: 40  # how many recent transcript rows (full back-and-forth) to send as context
+# Rolling per-meeting summary memory (#83): fold older transcript into a bounded
+# summary so long meetings stay context-aware without overflowing the prompt.
+meeting_memory_enabled: false
+meeting_memory_fold_every: 20
+meeting_memory_max_chars: 1200
+llm_request_timeout_s: 30     # direct-LLM (Ollama/OpenAI-compatible) call timeout in seconds
+tts_sentence_streaming: true  # speak reply sentence-by-sentence (lower time-to-first-word)
+address_by_name_enabled: true # ZBot opens the first reply with the asker's name when known
+
+# ── Conversation Mode ────────────────────────────────────────────────────────
+# After bot responds to someone, stay "engaged" with that speaker so they
+# don't need to say "Hey ZBot" for follow-up questions.
+# The window resets on each exchange.
+conversation_mode_enabled: true
+conversation_mode_timeout_s: 120    # seconds of silence before requiring trigger again
+conversation_mode_max_turns: 0    # max exchanges before requiring new trigger (0=unlimited)
+
+
+# ── Kafka ───────────────────────────────────────────────────────
+# kafka_enabled: true   -> route brain via Kafka (LLM requests out, replies in)
+# kafka_enabled: false  -> call the configured LLM directly (no broker needed)
+kafka_enabled: false
+# Bootstrap servers, e.g. "broker1.example.com:9092". Leave empty while kafka_enabled is false.
+kafka_brokers: ""
+kafka_topic_input: "zbot.requests"     # bot publishes LLM requests here
+kafka_topic_response: "zbot.responses"  # bot reads brain replies here
+kafka_reply_timeout_s: 360   # seconds to await a brain reply before giving up (6 min)
+# When true, IGNORE the correlation_id on incoming responses: the bot speaks
+# whatever reply_text arrives (resolves the oldest in-flight request for the
+# meeting). Turn on if the brain does not echo our correlation_id. Default off.
+kafka_ignore_correlation_id: false
+kafka_group_id: zbot
+# SASL_SSL credentials — set these in .env (do not commit).
+# Leave blank to connect without auth (plaintext, for local brokers only).
+kafka_sasl_username: ""
+kafka_sasl_password: ""
+# Path to CA cert PEM. Leave blank to use system CAs.
+kafka_ssl_cafile: ""
+# mTLS client cert + key (PEM). Takes priority over SASL when set.
+kafka_ssl_certfile: ""
+kafka_ssl_keyfile: ""
+
+
+# Feature flag: show the in-browser "Record Your Voice" recorder in the UI.
+# Requires HTTPS (browsers only allow mic on a secure context). Keep false
+# until served over HTTPS. Override at runtime with TOGGLE_RECORD_OPTION.
+toggle_record_option: false
+# Feature flag: show the "Schedule a Meeting" UI (form + planned schedules list).
+# false = hide the whole scheduling panel from the dashboard.
+feature_schedule_enabled: false
+# Feature flag: show the "Listen-only (muted)" checkbox on the join form.
+# false = hide the option (bot always joins in normal mode).
+feature_listen_only: false
+
+
+# ── Scheduler ────────────────────────────────────────────────────────────────
+# scheduler_enabled: true → background task auto-joins meetings on their schedule
+# Disabled together with feature_schedule_enabled (the whole scheduling feature is off).
+scheduler_enabled: false
+
+# ── External Trigger API (#80) ─────────────────────────────────────
+# Lets an external system POST meeting details to auto-join. Disabled unless
+# both trigger_api_enabled is true AND trigger_api_key is set (env TRIGGER_API_KEY).
+# Callers must send the key in the X-API-Key header.
+trigger_api_enabled: false
+trigger_api_key: ""
+
+# ── Q&A threading (#82, accurate) ──────────────────────────────────────────
+# The bot's spoken reply is captured back by Whisper as a duplicate line. We
+# persist an authoritative reply row (exact text + correlation_id) at reply-time,
+# so drop the Whisper echo to keep the flat transcript clean. Set false to keep
+# the raw echo (e.g. for debugging what Whisper actually heard).
+qa_dedup_bot_echo: true
+
+# ── Moshi full-duplex LLM voice ───────────────────────────────────────────────
+# moshi_enabled: true  → route TTS through Moshi's WebSocket inject channel
+#                        (Moshi must be running separately before starting ZBot)
+# moshi_enabled: false → use tts_provider (kyutai/qwen/hybrid) as normal
+#
+# Start Moshi with:
+#   python scripts/run_server.py --voice-mode inject --voice <voice.wav> --port 8998
+# Or with RVC (Trump voice):
+#   python scripts/run_server.py --voice-mode inject --voice-rvc <G_*.pth> --port 8998
+moshi_enabled: false
+moshi_ws_url: "ws://127.0.0.1:8998/api/chat"
+moshi_timeout_s: 12
+# When false (default): if Moshi fails, stay silent — no kyutai/qwen fallback.
+# Set true only to debug whether Moshi is actually being used.
+moshi_fallback_enabled: false
